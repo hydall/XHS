@@ -17,6 +17,7 @@ import android.text.format.DateFormat
 import android.util.AttributeSet
 import androidx.core.content.res.ResourcesCompat
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -725,6 +726,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (next == current) return
         setActiveIndex(next)
         callbacks?.onSound(if (delta > 0) SOUND_MOVE_DOWN else SOUND_MOVE)
+        haptic()
         resetMarquee()
         invalidate()
     }
@@ -744,6 +746,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (next == catIndex) return
         catIndex = next
         callbacks?.onSound(SOUND_MOVE)
+        haptic()
         resetMarquee()
         invalidate()
     }
@@ -751,6 +754,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun activateSelected() {
         val item = activeItems().getOrNull(activeIndex()) ?: return
         activate(item, selectedIconRect())
+    }
+
+    /** Short tick so flipping through the bar/columns is felt, not only heard. */
+    private fun haptic() {
+        try {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } catch (t: Throwable) {
+            // feedback is optional
+        }
     }
 
     /** The active column always settles on the cross point. */
