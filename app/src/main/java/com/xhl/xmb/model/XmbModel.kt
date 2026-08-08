@@ -20,6 +20,14 @@ sealed class XmbAction {
     /** Immediate action (toggle, colour change...). The menu is rebuilt afterwards. */
     class Command(val perform: () -> Unit) : XmbAction()
 
+    /** A value adjusted directly by dragging horizontally on its selected row. */
+    class Slider(
+        val minimum: Int,
+        val maximum: Int,
+        val value: () -> Int,
+        val apply: (Int) -> Unit
+    ) : XmbAction()
+
     /** Closes the current sub column. */
     object Back : XmbAction()
 

@@ -28,6 +28,7 @@ class MenuBuilder(
         fun launchIntent(intent: Intent, source: Rect)
         fun onThemeChanged()
         fun onDisplayPrefsChanged()
+        fun onAppIconModeChanged()
     }
 
     @Volatile
@@ -109,7 +110,7 @@ class MenuBuilder(
             label = s(R.string.st_theme),
             sub = s(R.string.st_theme_sub),
             glyph = Glyphs.PALETTE,
-            action = XmbAction.Submenu { themeItems() }
+            action = XmbAction.Submenu { xhsItems() }
         ),
         intentItem("st_display", R.string.st_display, Glyphs.DISPLAY, Settings.ACTION_DISPLAY_SETTINGS),
         intentItem("st_sound", R.string.st_sound, Glyphs.SOUND, Settings.ACTION_SOUND_SETTINGS),
@@ -129,9 +130,9 @@ class MenuBuilder(
         )
     )
 
-    // --------------------------------------------------------- theme column
+    // ----------------------------------------------------------- XHS settings
 
-    private fun themeItems(): List<XmbItem> = listOf(
+    private fun xhsItems(): List<XmbItem> = listOf(
         XmbItem(
             id = "th_color",
             label = s(R.string.th_color),
@@ -202,6 +203,28 @@ class MenuBuilder(
         toggle("th_clock", R.string.th_clock, Glyphs.CLOCK, prefs.showClock) {
             prefs.showClock = it
         },
+        toggle("th_clock_style", R.string.th_clock_style, Glyphs.CLOCK, prefs.originalClockStyle) {
+            prefs.originalClockStyle = it
+        },
+        slider("th_text_size", R.string.th_text_size, Glyphs.DISPLAY, 70, 140, { prefs.textSize }) {
+            prefs.textSize = it
+        },
+        slider("th_icon_size", R.string.th_icon_size, Glyphs.APPS, 70, 140, { prefs.iconSize }) {
+            prefs.iconSize = it
+        },
+        XmbItem(
+            id = "th_app_icon",
+            label = s(R.string.th_app_icon),
+            sub = s(appIconModeName(prefs.appIconMode)),
+            glyph = Glyphs.APPS,
+            action = XmbAction.Submenu { appIconItems() }
+        ),
+        slider("th_category_position", R.string.th_category_position, Glyphs.USERS, -120, 120, { prefs.categoryVerticalOffset }) {
+            prefs.categoryVerticalOffset = it
+        },
+        slider("th_item_position", R.string.th_item_position, Glyphs.FOLDER, -120, 120, { prefs.itemHorizontalOffset }) {
+            prefs.itemHorizontalOffset = it
+        },
         XmbItem(
             id = "th_reset",
             label = s(R.string.th_reset),
@@ -210,6 +233,7 @@ class MenuBuilder(
                 prefs.reset()
                 host.onThemeChanged()
                 host.onDisplayPrefsChanged()
+                host.onAppIconModeChanged()
             }
         )
     )
@@ -233,6 +257,31 @@ class MenuBuilder(
                 }
             )
         }
+    }
+
+    private fun appIconItems(): List<XmbItem> = listOf(
+        appIconItem(Prefs.APP_ICON_TV, R.string.app_icon_tv),
+        appIconItem(Prefs.APP_ICON_ROUND, R.string.app_icon_round),
+        appIconItem(Prefs.APP_ICON_SQUARE, R.string.app_icon_square),
+        appIconItem(Prefs.APP_ICON_MATERIAL_YOU, R.string.app_icon_material_you)
+    )
+
+    private fun appIconItem(mode: Int, labelRes: Int): XmbItem = XmbItem(
+        id = "app_icon_$mode",
+        label = s(labelRes),
+        sub = if (prefs.appIconMode == mode) s(R.string.value_selected) else null,
+        glyph = Glyphs.APPS,
+        action = XmbAction.Command {
+            prefs.appIconMode = mode
+            host.onAppIconModeChanged()
+        }
+    )
+
+    private fun appIconModeName(mode: Int): Int = when (mode) {
+        Prefs.APP_ICON_TV -> R.string.app_icon_tv
+        Prefs.APP_ICON_ROUND -> R.string.app_icon_round
+        Prefs.APP_ICON_MATERIAL_YOU -> R.string.app_icon_material_you
+        else -> R.string.app_icon_square
     }
 
     private fun aboutItems(): List<XmbItem> = listOf(
@@ -280,6 +329,24 @@ class MenuBuilder(
 
     private fun infoItem(id: String, labelRes: Int, value: String): XmbItem =
         XmbItem(id = id, label = s(labelRes), sub = value, glyph = Glyphs.INFO)
+
+    private fun slider(
+        id: String,
+        labelRes: Int,
+        glyph: String,
+        minimum: Int,
+        maximum: Int,
+        value: () -> Int,
+        apply: (Int) -> Unit
+    ): XmbItem = XmbItem(
+        id = id,
+        label = s(labelRes),
+        glyph = glyph,
+        action = XmbAction.Slider(minimum, maximum, value) { newValue ->
+            apply(newValue)
+            host.onDisplayPrefsChanged()
+        }
+    )
 
     private fun s(res: Int): String = context.getString(res)
 

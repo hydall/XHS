@@ -80,6 +80,8 @@ uniform float uWaveSoftClip;
 uniform float uFfdYAmp;
 uniform float uFfdZAmp;
 uniform float uZDetailScale;
+uniform float uVerticalScale;
+uniform float uVerticalOffset;
 uniform vec3 uFfdScale1;
 uniform vec3 uFfdScale2;
 uniform vec3 uFfdOffset;
@@ -111,6 +113,7 @@ void main() {
     // a second, scrolling read of the same texture pushes the rows apart in depth
     vec2 uv2 = vec2(fract(uv.x - uTime * uFlowSpeed * 0.04 * uTimeStep), uv.y);
     p.z -= texture(uSplineTex, uv2).r * uZDetailScale;
+    p.y = p.y * uVerticalScale + uVerticalOffset;
 
     gl_Position = vec4(p, 1.0);
     vPos = p;
@@ -151,21 +154,28 @@ uniform float uFlowSpeed;
 uniform float uRatio;
 uniform float uSizeBase;
 uniform float uSizeVar;
+uniform float uVerticalScale;
+uniform float uVerticalOffset;
 
 void main() {
-    gl_PointSize = aSeed.z * uSizeVar + uSizeBase;
-
     float time = uTime * uFlowSpeed;
-    float x = fract(time * (aSeed.x - 0.5) / 15.0 + aSeed.y * 50.0) * 2.0 - 1.0;
-    float y = sin(sign(aSeed.y) * time * (aSeed.y + 1.5) / 4.0 + aSeed.x * 100.0)
-            / ((6.0 - aSeed.x * 4.0 * aSeed.y) / uRatio);
+    float id = fract(sin(dot(aSeed.xy, vec2(127.1, 311.7))) * 43758.5453123);
+    float life = fract(time * (0.018 + id * 0.028) + aSeed.x);
+    float x = aSeed.x * 2.0 - 1.0;
+    float y = aSeed.y * 2.0 - 1.0;
+    x += sin(time * (0.55 + id * 0.35) + id * 61.0) * 0.08;
+    x += sin(time * (0.17 + id * 0.21) + id * 127.0) * 0.05;
+    y += cos(time * (0.41 + id * 0.29) + id * 83.0) * 0.07 * uRatio;
+    y += sin(time * (0.13 + id * 0.18) + id * 149.0) * 0.04 * uRatio;
+    y = y * uVerticalScale + uVerticalOffset;
 
-    float opVar = mix(
-        sin(time * (aSeed.x + 0.5) * 12.0 + aSeed.y * 10.0),
-        sin(time * (aSeed.y + 1.5) * 6.0 + aSeed.x * 4.0),
-        y * 0.5 + 0.5) * aSeed.x + aSeed.y;
+    float sparkle = 0.5 + 0.5 * sin(time * (3.0 + id * 5.0) + id * 80.0);
+    float burst = smoothstep(0.78, 0.98, sparkle);
+    float farewell = smoothstep(0.82, 0.96, life) * (1.0 - smoothstep(0.96, 1.0, life));
+    float farewellGlint = step(0.72, id) * farewell * smoothstep(0.65, 0.98, sparkle);
+    gl_PointSize = (aSeed.z * uSizeVar + uSizeBase) * mix(0.35, 1.0, max(burst, farewellGlint * 1.35));
 
-    vAlpha = opVar * opVar * (1.0 - fract(aSeed.x + time * 0.00285));
+    vAlpha = burst * mix(0.45, 1.0, sparkle) * (0.35 + 0.65 * life) + farewellGlint;
     gl_Position = vec4(x, y, 0.0, 1.0);
 }
 """

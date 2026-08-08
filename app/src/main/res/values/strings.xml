@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">XMB</string>
+    <string name="app_name">XHS</string>
 
     <!-- categories -->
     <string name="cat_users">Users</string>
@@ -24,8 +24,8 @@
     <string name="users_home_app_sub">Choose which launcher starts on Home</string>
 
     <!-- settings -->
-    <string name="st_theme">Theme Settings</string>
-    <string name="st_theme_sub">Background colour, wave and sounds</string>
+    <string name="st_theme">XHS Settings</string>
+    <string name="st_theme_sub">Appearance, wave, layout and sounds</string>
     <string name="st_display">Display Settings</string>
     <string name="st_sound">Sound Settings</string>
     <string name="st_network">Network Settings</string>
@@ -47,6 +47,12 @@
     <string name="th_fullscreen">Full Screen</string>
     <string name="th_landscape">Force Landscape</string>
     <string name="th_clock">Show Clock</string>
+    <string name="th_clock_style">Original PS3 Clock</string>
+    <string name="th_text_size">Text Size</string>
+    <string name="th_icon_size">Icon Size</string>
+    <string name="th_app_icon">Application Icon</string>
+    <string name="th_category_position">Category Position</string>
+    <string name="th_item_position">Category Item Position</string>
     <string name="th_reset">Reset to Defaults</string>
 
     <!-- colours -->
@@ -78,11 +84,24 @@
     <string name="amount_low">Low</string>
     <string name="amount_normal">Normal</string>
     <string name="amount_high">High</string>
+    <string name="size_small">Small</string>
+    <string name="size_normal">Normal</string>
+    <string name="size_large">Large</string>
+    <string name="position_up">Up</string>
+    <string name="position_centre">Centre</string>
+    <string name="position_down">Down</string>
+    <string name="position_left">Left</string>
+    <string name="position_right">Right</string>
+    <string name="drag_to_set">Drag to set</string>
+    <string name="app_icon_tv">Android TV banner</string>
+    <string name="app_icon_round">Round</string>
+    <string name="app_icon_square">Square</string>
+    <string name="app_icon_material_you">Material You</string>
 
     <!-- about -->
     <string name="about_model">Model</string>
     <string name="about_android">Android version</string>
-    <string name="about_version">XMB version</string>
+    <string name="about_version">XHS version</string>
     <string name="about_apps">Installed applications</string>
 
     <!-- misc -->

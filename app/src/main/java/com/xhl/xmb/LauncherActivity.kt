@@ -81,6 +81,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         repository = AppRepository(this)
         menu = MenuBuilder(this, prefs, this)
         sound.enabled = prefs.sounds
+        updateLauncherIcon()
 
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -127,13 +128,11 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         io.execute {
             sound.prepare()
-            main.post { sound.startBgm() }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        sound.startBgm()
         val filter = IntentFilter()
         filter.addAction(Intent.ACTION_PACKAGE_ADDED)
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -147,7 +146,6 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onStop() {
         super.onStop()
-        sound.stopBgm()
         try {
             unregisterReceiver(packageReceiver)
         } catch (t: Throwable) {
@@ -162,7 +160,6 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         applyDisplayPrefs()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
-        if (menuLoaded) sound.play(XmbSound.UNLOCK)
     }
 
     override fun onPause() {
@@ -210,6 +207,13 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         wave.setWaveIntensity(prefs.waveAmountFactor())
         wave.setParticlesEnabled(prefs.particles)
         xmb.showClock = prefs.showClock
+        xmb.originalClockStyle = prefs.originalClockStyle
+        xmb.setLayoutPreferences(
+            prefs.textSize,
+            prefs.iconSize,
+            prefs.categoryVerticalOffset,
+            prefs.itemHorizontalOffset
+        )
         sound.enabled = prefs.sounds
 
         requestedOrientation = if (prefs.forceLandscape) {
@@ -327,6 +331,34 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onDisplayPrefsChanged() {
         applyDisplayPrefs()
+    }
+
+    override fun onAppIconModeChanged() {
+        updateLauncherIcon()
+    }
+
+    private fun updateLauncherIcon() {
+        val packageManager = packageManager
+        val aliases = arrayOf(
+            "IconAndroidTv",
+            "IconRound",
+            "IconSquare",
+            "IconMaterialYou"
+        )
+        val selected = aliases[prefs.appIconMode]
+        for (alias in aliases) {
+            val component = ComponentName(this, "$packageName.$alias")
+            val state = if (alias == selected) {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            packageManager.setComponentEnabledSetting(
+                component,
+                state,
+                android.content.pm.PackageManager.DONT_KILL_APP
+            )
+        }
     }
 
     // ---------------------------------------------------------------- utils

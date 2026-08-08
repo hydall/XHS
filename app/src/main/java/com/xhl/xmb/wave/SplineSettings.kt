@@ -13,10 +13,10 @@ object SplineSettings {
     // ------------------------------------------------------------ wave motion
 
     const val FLOW_SPEED = 0.18f
-    const val TENSION = 0.12f
+    const val TENSION = 0.04f
     const val DAMPING = 0.0001f
     const val LENGTH = 0.306001f
-    const val SPACING = 407.658f
+    const val SPACING = 468f
     const val TIME_STEP = 1.0f
 
     const val BAND_AMPLITUDE = 0.200f
@@ -30,7 +30,7 @@ object SplineSettings {
 
     const val PERTURBATION = 0.0998587f
     const val PERTURBATION_SCALE = 0.07f
-    const val WAVE_COS_AMP = 0.09f
+    const val WAVE_COS_AMP = 0.03f
     const val WAVE_BIAS = -0.1f
     const val WAVE_HEIGHT_SCALE = 0.5f
     const val WAVE_SOFT_CLIP = 0.22f
@@ -65,13 +65,13 @@ object SplineSettings {
     const val FFD_OFFSET_X = 0.0f
     const val FFD_OFFSET_Y = -0.469999f
     const val FFD_OFFSET_Z = 0.0f
-    const val FFD_Y_AMP = 0.05f
+    const val FFD_Y_AMP = 0.017f
     const val FFD_Z_AMP = 0.06f
 
     // ------------------------------------------------------------ particles
 
-    const val PARTICLE_COUNT = 2000
-    const val PARTICLE_OPACITY = 0.75f
+    const val PARTICLE_COUNT = 550
+    const val PARTICLE_OPACITY = 0.65f
     const val PARTICLE_SIZE_BASE = 2.6f
     const val PARTICLE_SIZE_VAR = 1.5f
     const val PARTICLE_FLOW_SPEED = 0.18f

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
@@ -26,13 +27,18 @@ import com.xhl.xmb.R
 import com.xhl.xmb.model.XmbAction
 import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * The cross media bar itself.
@@ -101,6 +107,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var textLeft = 0f
     private var insetTop = 0f
     private var insetRight = 0f
+    private var textSizePreference = 100
+    private var iconSizePreference = 100
+    private var categoryVerticalOffset = 0
+    private var itemHorizontalOffset = 0
+    private var itemOffsetX = 0f
 
     private var glyphCache: GlyphCache? = null
     private var iconCache: IconCache? = null
@@ -127,9 +138,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         color = Color.WHITE
         alpha = 90
     }
+    private val sliderTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        color = Color.WHITE
+    }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
+    }
+    private val categoryLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
     }
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -140,14 +160,25 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         color = Color.WHITE
         textAlign = Paint.Align.RIGHT
     }
+    private val clockPanelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        alpha = 52
+    }
+    private val clockPanelEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x88FFFFFF.toInt()
+    }
 
     private val dst = RectF()
+    private val clockPanelPath = Path()
 
     // ------------------------------------------------------------ animation
 
     private var lastFrame = 0L
     private var marqueeStart = 0L
     private var marqueeRunning = false
+    private var selectionGlowRunning = false
+    private var selectedItemSince = SystemClock.uptimeMillis()
 
     var showClock: Boolean = true
         set(value) {
@@ -155,8 +186,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             invalidate()
         }
 
+    var originalClockStyle: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private var clockTime = ""
     private var clockDate = ""
+    private var originalClockText = ""
     private var clockStamp = 0L
 
     // ---------------------------------------------------------------- input
@@ -165,10 +203,23 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var accX = 0f
     private var accY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var inertialSteps = 0
+    private var inertialDirection = 0
+    private var editingSlider: XmbAction.Slider? = null
+    private val inertialScroll = object : Runnable {
+        override fun run() {
+            if (inertialSteps <= 0) return
+            moveVertical(inertialDirection)
+            inertialSteps--
+            if (inertialSteps > 0) postDelayed(this, 55L)
+        }
+    }
 
     private val gesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
 
         override fun onDown(e: MotionEvent): Boolean {
+            removeCallbacks(inertialScroll)
+            inertialSteps = 0
             axis = AXIS_NONE
             accX = 0f
             accY = 0f
@@ -189,6 +240,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 axis = if (dx > dy) AXIS_X else AXIS_Y
             }
             if (axis == AXIS_X) {
+                if (editingSlider != null) {
+                    setSliderFromX(e2.x)
+                    return true
+                }
                 accX += distanceX
                 val step = catSpacing * 0.42f
                 if (step > 0f) {
@@ -203,7 +258,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 }
             } else {
                 accY += distanceY
-                val step = itemSpacing * 0.55f
+                val step = itemSpacing * 0.35f
                 if (step > 0f) {
                     while (accY >= step) {
                         accY -= step
@@ -225,8 +280,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             velocityY: Float
         ): Boolean {
             if (axis == AXIS_Y) {
-                val extra = ((abs(velocityY) - 1400f) / 1500f).toInt().coerceIn(0, 6)
-                if (extra > 0) moveVertical(if (velocityY < 0) extra else -extra)
+                val extra = ((abs(velocityY) - 1100f) / 900f).toInt().coerceIn(0, 6)
+                if (extra > 0) {
+                    inertialSteps = extra
+                    inertialDirection = if (velocityY < 0) 1 else -1
+                    postDelayed(inertialScroll, 55L)
+                }
                 return true
             }
             return false
@@ -280,6 +339,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             catPos = catIndex.toFloat()
             initialised = cats.isNotEmpty()
         }
+        resetSelectionTimer()
         invalidate()
     }
 
@@ -289,6 +349,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (index < 0) return
         catIndex = index
         catPos = index.toFloat()
+        resetSelectionTimer()
         invalidate()
     }
 
@@ -315,8 +376,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
+    fun setLayoutPreferences(textSize: Int, iconSize: Int, categoryOffset: Int, itemOffset: Int) {
+        textSizePreference = textSize.coerceIn(70, 140)
+        iconSizePreference = iconSize.coerceIn(70, 140)
+        categoryVerticalOffset = categoryOffset.coerceIn(-120, 120)
+        itemHorizontalOffset = itemOffset.coerceIn(-120, 120)
+        updateLayout()
+        invalidate()
+    }
+
     /** Collapses every open sub column, used when Home is pressed again. */
     fun resetToRoot() {
+        editingSlider = null
         if (targetDepth != 0) {
             targetDepth = 0
             resetMarquee()
@@ -325,6 +396,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     fun goBack(): Boolean {
+        if (editingSlider != null) {
+            editingSlider = null
+            invalidate()
+            return true
+        }
         if (targetDepth <= 0) return false
         targetDepth--
         callbacks?.onSound(SOUND_BACK)
@@ -336,8 +412,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     fun handleKey(keyCode: Int): Boolean = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_UP -> { moveVertical(-1); true }
         KeyEvent.KEYCODE_DPAD_DOWN -> { moveVertical(1); true }
-        KeyEvent.KEYCODE_DPAD_LEFT -> { moveHorizontal(-1); true }
-        KeyEvent.KEYCODE_DPAD_RIGHT -> { moveHorizontal(1); true }
+        KeyEvent.KEYCODE_DPAD_LEFT -> { if (!adjustSlider(-1)) moveHorizontal(-1); true }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> { if (!adjustSlider(1)) moveHorizontal(1); true }
         KeyEvent.KEYCODE_DPAD_CENTER,
         KeyEvent.KEYCODE_ENTER,
         KeyEvent.KEYCODE_NUMPAD_ENTER,
@@ -353,26 +429,31 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
 
-        scale = min(w, h) / 720f
-        crossX = w * 0.235f
-        barY = h * 0.30f
+        updateLayout()
+    }
+
+    private fun updateLayout() {
+        if (width <= 0 || height <= 0) return
+
+        scale = min(width, height) / 720f
+        val iconScale = iconSizePreference / 100f
+        crossX = width * 0.235f
+        barY = height * 0.24f + categoryVerticalOffset * scale
         catSpacing = 150f * scale
-        catIconSel = 86f * scale
-        catIconUn = 62f * scale
+        catIconSel = 86f * scale * iconScale
+        catIconUn = 62f * scale * iconScale
         itemSpacing = 80f * scale
-        itemIconSel = 58f * scale
-        itemIconUn = 44f * scale
-        selY = barY - 90f * scale
+        itemIconSel = 58f * scale * iconScale
+        itemIconUn = 44f * scale * iconScale
+        selY = barY + 118f * scale
         sepGap = 12f * scale
         textLeft = itemIconSel * 0.5f + 18f * scale
+        itemOffsetX = itemHorizontalOffset * scale
 
         ringPaint.strokeWidth = 2.5f * scale
         placeholderPaint.strokeWidth = 2f * scale
 
-        val shadow = 0x99000000.toInt()
-        labelPaint.setShadowLayer(5f * scale, 0f, 2f * scale, shadow)
-        subPaint.setShadowLayer(4f * scale, 0f, 1.5f * scale, shadow)
-        clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, shadow)
+        clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, 0x99000000.toInt())
 
         glyphCache?.clear()
         glyphCache = GlyphCache(context, (catIconSel * 1.1f).toInt().coerceAtLeast(24))
@@ -437,6 +518,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
 
         marqueeRunning = false
+        selectionGlowRunning = false
 
         if (categories.isNotEmpty()) {
             val rootShift = -depthPos * catSpacing
@@ -453,7 +535,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     catItemPos[c],
                     crossX + (c - catPos) * catSpacing + rootShift,
                     prox * rootAlpha,
-                    prox,
+                    1f,
                     targetDepth == 0 && c == catIndex
                 )
             }
@@ -480,7 +562,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         if (showClock) drawClock(canvas)
 
-        if (animating || marqueeRunning) postInvalidateOnAnimation()
+        if (animating || marqueeRunning || selectionGlowRunning) postInvalidateOnAnimation()
     }
 
     private fun drawCategoryIcons(canvas: Canvas, shift: Float) {
@@ -489,7 +571,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val first = max(0, floor(catPos).toInt() - 4)
         val last = min(categories.size - 1, ceil(catPos).toInt() + 5)
         for (c in first..last) {
-            val x = crossX + (c - catPos) * catSpacing + shift
+            val x = crossX + (c - catPos) * catSpacing + shift + itemOffsetX
             if (x < -catSpacing || x > width + catSpacing) continue
             val prox = max(0f, 1f - abs(c - catPos))
             val size = catIconUn + (catIconSel - catIconUn) * prox
@@ -503,7 +585,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             dst.set(x - side / 2f, barY - side / 2f, x + side / 2f, barY + side / 2f)
             bitmapPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(bmp, null, dst, bitmapPaint)
-
+            categoryLabelPaint.textSize = 14f * scale * (0.85f + 0.15f * prox)
+            categoryLabelPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+            categoryLabelPaint.clearShadowLayer()
+            val saved = canvas.save()
+            canvas.clipRect(x - catSpacing / 2f, barY, x + catSpacing / 2f, height.toFloat())
+            canvas.drawText(
+                categories[c].label,
+                x,
+                barY + side / 2f + categoryLabelPaint.textSize,
+                categoryLabelPaint
+            )
+            canvas.restoreToCount(saved)
         }
     }
 
@@ -517,6 +610,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         active: Boolean
     ) {
         if (items.isEmpty()) return
+        val itemX = x + itemOffsetX
         val spacing = itemSpacing * max(0.02f, expand)
         // The window is measured on the unfolded column: while a column folds
         // away its rows pile up on the cross point, they never become more.
@@ -524,24 +618,38 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val below = ceil((height - selY + itemSpacing) / itemSpacing).toInt() + 1
         val minI = max(0, floor(pos).toInt() - above)
         val maxI = min(items.size - 1, ceil(pos).toInt() + below)
-        val clipRight = if (active) width - 24f * scale else x + catSpacing - 14f * scale
+        val clipRight = if (active) width - 24f * scale else itemX + catSpacing - 14f * scale
+        val categoryRowHeight = itemSpacing * expand
+        val categoryRowBottom = barY + categoryRowHeight / 2f
+        val idleFade = if (active) {
+            ((SystemClock.uptimeMillis() - selectedItemSince - 5_000L) / 400f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
         for (i in minI..maxI) {
             val d = i - pos
-            val y = selY + d * spacing + sepGap * d.coerceIn(-1f, 1f) * expand
+            val rawY = selY + d * spacing + sepGap * d.coerceIn(-1f, 1f) * expand
+            // Rows above the category bar are offset by one slot. Spread that
+            // offset over the preceding movement so labels and icons never jump
+            // when a row crosses the category bar.
+            val transition = ((categoryRowBottom + spacing - rawY) / spacing)
+                .coerceIn(0f, 1f)
+            val easedTransition = transition * transition * (3f - 2f * transition)
+            val y = rawY - (categoryRowHeight + 14f * scale) * easedTransition
             val sel = max(0f, 1f - abs(d))
-            val a = alpha * fadeTop(y) * fadeBottom(y)
+            val a = alpha * fadeTop(y) * fadeBottom(y) * if (sel > 0.97f) 1f else 1f - idleFade
             if (a <= 0.004f) continue
 
             val item = items[i]
             val iconSize = itemIconUn + (itemIconSel - itemIconUn) * sel
 
             if (sel > 0.02f) {
-                drawGlow(canvas, x, y, itemIconSel * 2.6f, a * sel * 0.5f)
+                drawGlow(canvas, itemX, y, itemIconSel * 2.6f, a * sel * 0.5f)
             }
-            drawItemIcon(canvas, item, x, y, iconSize, a * (0.75f + 0.25f * sel))
+            drawItemIcon(canvas, item, itemX, y, iconSize, a * (0.75f + 0.25f * sel))
 
-            val labelX = x + textLeft
+            val labelX = itemX + textLeft
             if (labelX < clipRight) {
                 drawItemText(canvas, item, labelX, y, clipRight, sel, a, active)
             }
@@ -558,9 +666,26 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         alpha: Float,
         active: Boolean
     ) {
-        val hasSub = item.sub != null && sel > 0.4f
-        labelPaint.textSize = (20f + 6f * sel) * scale
+        val slider = item.action as? XmbAction.Slider
+        val editing = slider != null && slider === editingSlider
+        val sub = if (editing) context.getString(R.string.drag_to_set) else item.sub
+        val hasSub = sub != null && sel > 0.4f
+        val textScale = textSizePreference / 100f
+        labelPaint.textSize = (20f + 6f * sel) * scale * textScale
         labelPaint.alpha = (alpha * (0.55f + 0.45f * sel) * 255f).toInt().coerceIn(0, 255)
+        labelPaint.clearShadowLayer()
+        if (active && sel > 0.97f) {
+            // Complete 2-second cycle: 80% glow, 20% glow, then 80% again.
+            val phase = (SystemClock.uptimeMillis() % 2_000L) / 2_000f
+            val glowAlpha = 0.5f + 0.3f * cos(phase * (Math.PI * 2.0).toFloat())
+            labelPaint.setShadowLayer(
+                8f * scale,
+                0f,
+                0f,
+                Color.argb((glowAlpha * 255f).toInt(), 255, 255, 255)
+            )
+            selectionGlowRunning = true
+        }
 
         val baseline = if (hasSub) centerY - 3f * scale else centerY + labelPaint.textSize * 0.36f
         val available = clipRight - labelX
@@ -586,16 +711,41 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
 
         if (hasSub) {
-            subPaint.textSize = 15f * scale
+            subPaint.textSize = 15f * scale * textScale
             subPaint.alpha = (alpha * sel * 0.72f * 255f).toInt().coerceIn(0, 255)
+            subPaint.clearShadowLayer()
             canvas.drawText(
-                item.sub ?: "",
+                sub ?: "",
                 labelX,
                 centerY + subPaint.textSize + 6f * scale,
                 subPaint
             )
+            slider?.takeIf { editing }?.let {
+                drawSlider(canvas, it, labelX, centerY, clipRight, alpha * sel)
+            }
         }
         canvas.restoreToCount(saved)
+    }
+
+    private fun drawSlider(
+        canvas: Canvas,
+        slider: XmbAction.Slider,
+        left: Float,
+        centerY: Float,
+        clipRight: Float,
+        alpha: Float
+    ) {
+        val right = min(clipRight - 8f * scale, left + 250f * scale)
+        if (right <= left) return
+        val y = centerY + 34f * scale
+        val fraction = ((slider.value() - slider.minimum).toFloat() /
+            (slider.maximum - slider.minimum).toFloat()).coerceIn(0f, 1f)
+        sliderTrackPaint.strokeWidth = 3f * scale
+        sliderTrackPaint.alpha = (alpha * 90f).toInt().coerceIn(0, 255)
+        canvas.drawLine(left, y, right, y, sliderTrackPaint)
+        sliderTrackPaint.alpha = (alpha * 220f).toInt().coerceIn(0, 255)
+        canvas.drawLine(left, y, left + (right - left) * fraction, y, sliderTrackPaint)
+        canvas.drawCircle(left + (right - left) * fraction, y, 7f * scale, sliderTrackPaint)
     }
 
     private fun drawItemIcon(
@@ -655,11 +805,17 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val date = Date()
             clockTime = DateFormat.getTimeFormat(context).format(date)
             clockDate = DateFormat.getMediumDateFormat(context).format(date)
+            originalClockText = SimpleDateFormat("M/d H:mm", Locale.getDefault()).format(date)
             clockStamp = now
+        }
+        if (originalClockStyle) {
+            drawOriginalClock(canvas)
+            return
         }
         val right = width - 32f * scale - insetRight
         val top = 26f * scale + insetTop
 
+        clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, 0x99000000.toInt())
         clockPaint.textSize = 34f * scale
         clockPaint.alpha = 235
         canvas.drawText(clockTime, right, top + clockPaint.textSize, clockPaint)
@@ -670,8 +826,93 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         canvas.drawText(clockDate, right, timeBottom + 22f * scale, clockPaint)
     }
 
+    private fun drawOriginalClock(canvas: Canvas) {
+        val left = width * 0.06f
+        val top = 16f * scale + insetTop
+        val height = 48f * scale
+        val right = width.toFloat()
+        val radius = 4f * scale
+        dst.set(left, top, right, top + height)
+        clockPanelPath.reset()
+        clockPanelPath.moveTo(left + radius, top)
+        clockPanelPath.lineTo(right, top)
+        clockPanelPath.lineTo(right, top + height)
+        clockPanelPath.lineTo(left + radius, top + height)
+        clockPanelPath.arcTo(
+            RectF(left, top + height - radius * 2f, left + radius * 2f, top + height),
+            90f,
+            90f
+        )
+        clockPanelPath.lineTo(left, top + radius)
+        clockPanelPath.arcTo(RectF(left, top, left + radius * 2f, top + radius * 2f), 180f, 90f)
+        clockPanelPath.close()
+        canvas.drawPath(clockPanelPath, clockPanelPaint)
+
+        clockPanelEdgePaint.strokeWidth = max(1f, scale)
+        clockPanelEdgePaint.color = 0x66FFFFFF
+        canvas.drawLine(left + radius, top, right, top, clockPanelEdgePaint)
+        canvas.drawLine(left + radius, top + height, right, top + height, clockPanelEdgePaint)
+        canvas.drawLine(left, top + radius, left, top + height - radius, clockPanelEdgePaint)
+        dst.set(left, top, left + radius * 2f, top + radius * 2f)
+        canvas.drawArc(dst, 180f, 90f, false, clockPanelEdgePaint)
+        dst.set(left, top + height - radius * 2f, left + radius * 2f, top + height)
+        canvas.drawArc(dst, 90f, 90f, false, clockPanelEdgePaint)
+
+        // Clipping turns the blurred edge strokes into an inset glow. The right edge stays open.
+        canvas.save()
+        canvas.clipPath(clockPanelPath)
+        clockPanelEdgePaint.color = 0xB3FFFFFF.toInt()
+        clockPanelEdgePaint.strokeWidth = max(1f, scale)
+        clockPanelEdgePaint.setShadowLayer(4f * scale, 0f, 0f, 0xCCFFFFFF.toInt())
+        canvas.drawLine(left + radius, top, right, top, clockPanelEdgePaint)
+        canvas.drawLine(left + radius, top + height, right, top + height, clockPanelEdgePaint)
+        canvas.drawLine(left, top + radius, left, top + height - radius, clockPanelEdgePaint)
+        dst.set(left, top, left + radius * 2f, top + radius * 2f)
+        canvas.drawArc(dst, 180f, 90f, false, clockPanelEdgePaint)
+        dst.set(left, top + height - radius * 2f, left + radius * 2f, top + height)
+        canvas.drawArc(dst, 90f, 90f, false, clockPanelEdgePaint)
+        clockPanelEdgePaint.clearShadowLayer()
+        canvas.restore()
+
+        val centerY = top + height * 0.55f
+        val iconRadius = 12f * scale
+        val iconX = right - insetRight - iconRadius - 20f * scale
+        val textX = iconX - iconRadius - 12f * scale
+        clockPaint.textAlign = Paint.Align.RIGHT
+        clockPaint.textSize = 32f * scale
+        clockPaint.alpha = 255
+        clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, 0x99000000.toInt())
+        canvas.drawText(originalClockText, textX, centerY + clockPaint.textSize * 0.34f, clockPaint)
+
+        clockPanelEdgePaint.color = Color.WHITE
+        clockPanelEdgePaint.strokeWidth = 3f * scale
+        clockPanelEdgePaint.setShadowLayer(4f * scale, 0f, 2f * scale, 0x99000000.toInt())
+        canvas.drawCircle(iconX, centerY, iconRadius, clockPanelEdgePaint)
+        val calendar = Calendar.getInstance()
+        val hourAngle = Math.toRadians(
+            ((calendar.get(Calendar.HOUR) + calendar.get(Calendar.MINUTE) / 60f) * 30f - 90f).toDouble()
+        )
+        val minuteAngle = Math.toRadians((calendar.get(Calendar.MINUTE) * 6f - 90f).toDouble())
+        canvas.drawLine(
+            iconX,
+            centerY,
+            iconX + cos(hourAngle).toFloat() * iconRadius * 0.5f,
+            centerY + sin(hourAngle).toFloat() * iconRadius * 0.5f,
+            clockPanelEdgePaint
+        )
+        canvas.drawLine(
+            iconX,
+            centerY,
+            iconX + cos(minuteAngle).toFloat() * iconRadius * 0.72f,
+            centerY + sin(minuteAngle).toFloat() * iconRadius * 0.72f,
+            clockPanelEdgePaint
+        )
+        clockPanelEdgePaint.color = 0x88FFFFFF.toInt()
+        clockPanelEdgePaint.clearShadowLayer()
+    }
+
     private fun fadeTop(y: Float): Float {
-        val start = barY - 260f * scale
+        val start = barY - 2000f * scale
         val end = barY + 26f * scale
         return ((y - start) / (end - start)).coerceIn(0f, 1f)
     }
@@ -719,6 +960,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun moveVertical(delta: Int) {
+        editingSlider = null
         val items = activeItems()
         if (items.isEmpty()) return
         val current = activeIndex()
@@ -751,6 +993,23 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
+    private fun setSliderFromX(x: Float) {
+        val slider = editingSlider ?: return
+        val fraction = ((x - 24f * scale) / (width - 48f * scale)).coerceIn(0f, 1f)
+        val value = (slider.minimum + (slider.maximum - slider.minimum) * fraction).toInt()
+        if (value != slider.value()) slider.apply(value)
+        invalidate()
+    }
+
+    private fun adjustSlider(direction: Int): Boolean {
+        val slider = editingSlider ?: return false
+        val step = max(1, (slider.maximum - slider.minimum) / 70)
+        val value = (slider.value() + direction * step).coerceIn(slider.minimum, slider.maximum)
+        if (value != slider.value()) slider.apply(value)
+        invalidate()
+        return true
+    }
+
     private fun activateSelected() {
         val item = activeItems().getOrNull(activeIndex()) ?: return
         activate(item, selectedIconRect())
@@ -769,9 +1028,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun selectedIconRect(): Rect {
         val half = itemIconSel / 2f
         return Rect(
-            (crossX - half).toInt(),
+            (crossX + itemOffsetX - half).toInt(),
             (selY - half).toInt(),
-            (crossX + half).toInt(),
+            (crossX + itemOffsetX + half).toInt(),
             (selY + half).toInt()
         )
     }
@@ -798,6 +1057,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 rebuild()
             }
 
+            is XmbAction.Slider -> {
+                editingSlider = action
+                callbacks?.onSound(SOUND_ENTER)
+            }
+
             XmbAction.Back -> goBack()
             XmbAction.None -> Unit
         }
@@ -807,5 +1071,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun resetMarquee() {
         marqueeStart = SystemClock.uptimeMillis()
+        resetSelectionTimer()
+    }
+
+    private fun resetSelectionTimer() {
+        selectedItemSince = SystemClock.uptimeMillis()
     }
 }

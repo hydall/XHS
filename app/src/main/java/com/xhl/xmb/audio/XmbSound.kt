@@ -20,9 +20,6 @@ class XmbSound(private val context: Context) {
         const val LAUNCH = 4
         const val NOTICE = 5
         const val NOTICE_BACK = 6
-        const val UNLOCK = 7
-
-        private const val BGM_VOLUME = 0.35f
     }
 
     @Volatile
@@ -42,9 +39,6 @@ class XmbSound(private val context: Context) {
         .build()
 
     private val ids = HashMap<Int, Int>()
-    private var bgmId = 0
-    private var bgmStream = 0
-    private var bgmPlaying = false
 
     /** Loads every sample into the pool. Call it off the main thread. */
     fun prepare() {
@@ -57,8 +51,6 @@ class XmbSound(private val context: Context) {
             ids[LAUNCH] = load(R.raw.launch)
             ids[NOTICE] = load(R.raw.notice)
             ids[NOTICE_BACK] = load(R.raw.notice_back)
-            ids[UNLOCK] = load(R.raw.unlock)
-            bgmId = load(R.raw.bgm)
             ready = true
         } catch (t: Throwable) {
             release()
@@ -75,27 +67,6 @@ class XmbSound(private val context: Context) {
         }
     }
 
-    /** Looping background music for the launcher itself. */
-    fun startBgm() {
-        if (!enabled || bgmPlaying || bgmId == 0) return
-        try {
-            bgmStream = pool.play(bgmId, BGM_VOLUME, BGM_VOLUME, 1, -1, 1f)
-            bgmPlaying = true
-        } catch (t: Throwable) {
-            // audio is optional
-        }
-    }
-
-    fun stopBgm() {
-        if (!bgmPlaying) return
-        try {
-            pool.stop(bgmStream)
-        } catch (t: Throwable) {
-            // ignored
-        }
-        bgmPlaying = false
-    }
-
     fun release() {
         try {
             pool.release()
@@ -103,7 +74,6 @@ class XmbSound(private val context: Context) {
             // ignored
         }
         ready = false
-        bgmPlaying = false
         ids.clear()
     }
 

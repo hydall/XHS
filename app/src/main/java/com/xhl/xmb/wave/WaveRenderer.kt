@@ -51,6 +51,8 @@ class WaveRenderer : GLSurfaceView.Renderer {
     private var waveTime = 0
     private var waveTint = 0
     private var waveOpacity = 0
+    private var waveVerticalScale = 0
+    private var waveVerticalOffset = 0
 
     private var dotProgram = 0
     private var dotSeed = 0
@@ -58,6 +60,8 @@ class WaveRenderer : GLSurfaceView.Renderer {
     private var dotRatio = 0
     private var dotTint = 0
     private var dotOpacity = 0
+    private var dotVerticalScale = 0
+    private var dotVerticalOffset = 0
 
     private val buffers = IntArray(4)
     private val textures = IntArray(1)
@@ -135,6 +139,8 @@ class WaveRenderer : GLSurfaceView.Renderer {
             waveTime = GLES30.glGetUniformLocation(waveProgram, "uTime")
             waveTint = GLES30.glGetUniformLocation(waveProgram, "uTint")
             waveOpacity = GLES30.glGetUniformLocation(waveProgram, "uOpacity")
+            waveVerticalScale = GLES30.glGetUniformLocation(waveProgram, "uVerticalScale")
+            waveVerticalOffset = GLES30.glGetUniformLocation(waveProgram, "uVerticalOffset")
             setWaveConstants()
         }
 
@@ -145,6 +151,8 @@ class WaveRenderer : GLSurfaceView.Renderer {
             dotRatio = GLES30.glGetUniformLocation(dotProgram, "uRatio")
             dotTint = GLES30.glGetUniformLocation(dotProgram, "uTint")
             dotOpacity = GLES30.glGetUniformLocation(dotProgram, "uOpacity")
+            dotVerticalScale = GLES30.glGetUniformLocation(dotProgram, "uVerticalScale")
+            dotVerticalOffset = GLES30.glGetUniformLocation(dotProgram, "uVerticalOffset")
             setDotConstants()
         }
 
@@ -168,6 +176,14 @@ class WaveRenderer : GLSurfaceView.Renderer {
         width = if (w > 0) w else 1
         height = if (h > 0) h else 1
         GLES30.glViewport(0, 0, width, height)
+        if (waveProgram != 0) {
+            GLES30.glUseProgram(waveProgram)
+            setWaveLayout()
+        }
+        if (dotProgram != 0) {
+            GLES30.glUseProgram(dotProgram)
+            setDotLayout()
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -184,12 +200,14 @@ class WaveRenderer : GLSurfaceView.Renderer {
 
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        setWaveViewport()
         drawWave()
 
         if (particles) {
             GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE)
             drawParticles()
         }
+        GLES30.glViewport(0, 0, width, height)
 
         GLES30.glDisable(GLES30.GL_BLEND)
     }
@@ -281,7 +299,8 @@ class WaveRenderer : GLSurfaceView.Renderer {
         uniform1f(waveProgram, "uTimeStep", SplineSettings.TIME_STEP)
         uniform1f(waveProgram, "uWaveCosAmp", SplineSettings.WAVE_COS_AMP)
         uniform1f(waveProgram, "uWaveBias", SplineSettings.WAVE_BIAS)
-        uniform1f(waveProgram, "uWaveHeightScale", SplineSettings.WAVE_HEIGHT_SCALE)
+        uniform1f(waveProgram, "uWaveHeightScale", waveHeightScale())
+        setWaveLayout()
         uniform1f(waveProgram, "uWaveSoftClip", SplineSettings.WAVE_SOFT_CLIP)
         uniform1f(waveProgram, "uFfdYAmp", SplineSettings.FFD_Y_AMP)
         uniform1f(waveProgram, "uFfdZAmp", SplineSettings.FFD_Z_AMP)
@@ -304,11 +323,35 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glUniform1i(GLES30.glGetUniformLocation(waveProgram, "uSplineTex"), 0)
     }
 
+    private fun waveHeightScale(): Float = SplineSettings.WAVE_HEIGHT_SCALE
+
+    private fun setWaveLayout() {
+        GLES30.glUniform1f(waveVerticalScale, verticalScale())
+        GLES30.glUniform1f(waveVerticalOffset, 0f)
+    }
+
     private fun setDotConstants() {
         GLES30.glUseProgram(dotProgram)
         uniform1f(dotProgram, "uFlowSpeed", SplineSettings.PARTICLE_FLOW_SPEED)
-        uniform1f(dotProgram, "uSizeBase", SplineSettings.PARTICLE_SIZE_BASE)
-        uniform1f(dotProgram, "uSizeVar", SplineSettings.PARTICLE_SIZE_VAR)
+        uniform1f(dotProgram, "uSizeBase", SplineSettings.PARTICLE_SIZE_BASE * 4.5f)
+        uniform1f(dotProgram, "uSizeVar", SplineSettings.PARTICLE_SIZE_VAR * 4.5f)
+        setDotLayout()
+    }
+
+    private fun setDotLayout() {
+        GLES30.glUniform1f(dotVerticalScale, verticalScale())
+        GLES30.glUniform1f(dotVerticalOffset, 0f)
+    }
+
+    private fun verticalScale(): Float = 1f
+
+    private fun setWaveViewport() {
+        val zoom = if (height > width) 1.5f else 1f
+        val viewportWidth = (width * zoom).toInt()
+        val viewportHeight = (height * zoom).toInt()
+        val x = (width - viewportWidth) / 2
+        val y = (height * 0.3f - viewportHeight / 2f).toInt()
+        GLES30.glViewport(x, y, viewportWidth, viewportHeight)
     }
 
     private fun uniform1f(program: Int, name: String, value: Float) {

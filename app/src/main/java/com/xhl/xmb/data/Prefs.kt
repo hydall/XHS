@@ -48,6 +48,36 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_CLOCK, true)
         set(v) = sp.edit().putBoolean(K_CLOCK, v).apply()
 
+    /** True shows the PS3-inspired panel; false keeps the compact clock. */
+    var originalClockStyle: Boolean
+        get() = sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)
+        set(v) = sp.edit().putBoolean(K_ORIGINAL_CLOCK_STYLE, v).apply()
+
+    /** Percentage of the standard XMB text size. */
+    var textSize: Int
+        get() = scaledPreference(K_TEXT_SIZE)
+        set(v) = sp.edit().putInt(K_TEXT_SIZE, v.coerceIn(70, 140)).apply()
+
+    /** Percentage of the standard XMB icon size. */
+    var iconSize: Int
+        get() = scaledPreference(K_ICON_SIZE)
+        set(v) = sp.edit().putInt(K_ICON_SIZE, v.coerceIn(70, 140)).apply()
+
+    /** 0 = Android TV banner, 1 = round, 2 = square, 3 = Material You. */
+    var appIconMode: Int
+        get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
+        set(v) = sp.edit().putInt(K_APP_ICON_MODE, v.coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)).apply()
+
+    /** Vertical category offset in base XMB units. */
+    var categoryVerticalOffset: Int
+        get() = offsetPreference(K_CATEGORY_VERTICAL_OFFSET)
+        set(v) = sp.edit().putInt(K_CATEGORY_VERTICAL_OFFSET, v.coerceIn(-120, 120)).apply()
+
+    /** Shared horizontal offset for category icons and their item columns. */
+    var itemHorizontalOffset: Int
+        get() = offsetPreference(K_ITEM_HORIZONTAL_OFFSET)
+        set(v) = sp.edit().putInt(K_ITEM_HORIZONTAL_OFFSET, v.coerceIn(-120, 120)).apply()
+
     fun reset() {
         sp.edit().clear().apply()
     }
@@ -66,7 +96,17 @@ class Prefs(context: Context) {
         else -> 1f
     }
 
-    private companion object {
+    private fun scaledPreference(key: String): Int {
+        val value = sp.getInt(key, 100)
+        return if (value in 0..2) 80 + value * 20 else value.coerceIn(70, 140)
+    }
+
+    private fun offsetPreference(key: String): Int {
+        val value = sp.getInt(key, 0)
+        return if (value in -1..1) value * 54 else value.coerceIn(-120, 120)
+    }
+
+    companion object {
         const val K_THEME = "theme"
         const val K_SPEED = "wave_speed"
         const val K_AMOUNT = "wave_amount"
@@ -76,5 +116,16 @@ class Prefs(context: Context) {
         const val K_FULLSCREEN = "fullscreen"
         const val K_LANDSCAPE = "landscape"
         const val K_CLOCK = "clock"
+        const val K_ORIGINAL_CLOCK_STYLE = "original_clock_style"
+        const val K_TEXT_SIZE = "text_size"
+        const val K_ICON_SIZE = "icon_size"
+        const val K_APP_ICON_MODE = "app_icon_mode"
+        const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
+        const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
+
+        const val APP_ICON_TV = 0
+        const val APP_ICON_ROUND = 1
+        const val APP_ICON_SQUARE = 2
+        const val APP_ICON_MATERIAL_YOU = 3
     }
 }
