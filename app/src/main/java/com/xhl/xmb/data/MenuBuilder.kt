@@ -140,6 +140,22 @@ class MenuBuilder(
             action = XmbAction.Submenu { colorItems() }
         ),
         XmbItem(
+            id = "th_daynight",
+            label = s(R.string.th_daynight),
+            sub = s(
+                when (prefs.dayNight) {
+                    1 -> R.string.daynight_day
+                    2 -> R.string.daynight_night
+                    else -> R.string.daynight_auto
+                }
+            ),
+            glyph = Glyphs.POWER,
+            action = XmbAction.Command {
+                prefs.dayNight = (prefs.dayNight + 1) % 3
+                host.onThemeChanged()
+            }
+        ),
+        XmbItem(
             id = "th_speed",
             label = s(R.string.th_wave_speed),
             sub = s(
@@ -198,22 +214,25 @@ class MenuBuilder(
         )
     )
 
-    private fun colorItems(): List<XmbItem> = XmbThemes.presets.map { theme ->
-        val selected = theme.id == prefs.themeId
-        XmbItem(
-            id = "color_" + theme.id,
-            label = s(theme.nameRes),
-            sub = when {
-                selected -> s(R.string.value_selected)
-                theme.subRes != 0 -> s(theme.subRes)
-                else -> null
-            },
-            swatch = XmbThemes.swatchOf(theme),
-            action = XmbAction.Command {
-                prefs.themeId = theme.id
-                host.onThemeChanged()
-            }
-        )
+    private fun colorItems(): List<XmbItem> {
+        val night = XmbThemes.isNight(prefs.dayNight)
+        return XmbThemes.presets.map { theme ->
+            val selected = theme.id == prefs.themeId
+            XmbItem(
+                id = "color_" + theme.id,
+                label = s(theme.nameRes),
+                sub = when {
+                    selected -> s(R.string.value_selected)
+                    theme.subRes != 0 -> s(theme.subRes)
+                    else -> null
+                },
+                swatch = theme.swatch(night),
+                action = XmbAction.Command {
+                    prefs.themeId = theme.id
+                    host.onThemeChanged()
+                }
+            )
+        }
     }
 
     private fun aboutItems(): List<XmbItem> = listOf(

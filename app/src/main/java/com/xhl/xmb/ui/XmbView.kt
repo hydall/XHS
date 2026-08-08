@@ -68,13 +68,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         var pos = 0f
     }
 
-    /** Reused between frames, so scrolling never allocates. */
-    private class Hit {
-        val rect = RectF()
-        val iconRect = Rect()
-        var index = 0
-    }
-
     private var categories: List<XmbCategory> = emptyList()
     private var catIndex = 0
     private var catPos = 0f
@@ -137,17 +130,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private val dst = RectF()
-    private val hits = ArrayList<Hit>(24)
-    private val catHits = ArrayList<Hit>(12)
-    private var hitCount = 0
-    private var catHitCount = 0
-
-    private fun nextHit(pool: ArrayList<Hit>, used: Int): Hit {
-        if (used < pool.size) return pool[used]
-        val hit = Hit()
-        pool.add(hit)
-        return hit
-    }
 
     // ------------------------------------------------------------ animation
 
@@ -238,13 +220,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             return false
         }
 
+        // A tap anywhere on the screen opens whatever sits on the cross point;
+        // the cursor is moved with swipes, never by aiming at a row.
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            handleTap(e.x, e.y)
+            activateSelected()
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
-            handleLongPress(e.x, e.y)
+            val item = activeItems().getOrNull(activeIndex()) ?: return
+            callbacks?.onLongPressItem(item, selectedIconRect())
         }
     })
 
@@ -439,8 +424,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             levels.removeAt(levels.size - 1)
         }
 
-        hitCount = 0
-        catHitCount = 0
         marqueeRunning = false
 
         if (categories.isNotEmpty()) {
@@ -509,20 +492,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             bitmapPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(bmp, null, dst, bitmapPaint)
 
-            val hit = nextHit(catHits, catHitCount++)
-            hit.rect.set(
-                x - catSpacing / 2f,
-                barY - catIconSel * 0.75f,
-                x + catSpacing / 2f,
-                barY + catIconSel * 0.75f
-            )
-            hit.iconRect.set(
-                (x - size / 2f).toInt(),
-                (barY - size / 2f).toInt(),
-                (x + size / 2f).toInt(),
-                (barY + size / 2f).toInt()
-            )
-            hit.index = c
         }
     }
 
@@ -563,23 +532,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val labelX = x + textLeft
             if (labelX < clipRight) {
                 drawItemText(canvas, item, labelX, y, clipRight, sel, a, active)
-            }
-
-            if (active) {
-                val hit = nextHit(hits, hitCount++)
-                hit.rect.set(
-                    x - itemIconSel * 0.9f,
-                    y - spacing / 2f,
-                    width.toFloat(),
-                    y + spacing / 2f
-                )
-                hit.iconRect.set(
-                    (x - iconSize / 2f).toInt(),
-                    (y - iconSize / 2f).toInt(),
-                    (x + iconSize / 2f).toInt(),
-                    (y + iconSize / 2f).toInt()
-                )
-                hit.index = i
             }
         }
     }
@@ -783,52 +735,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         callbacks?.onSound(SOUND_MOVE)
         resetMarquee()
         invalidate()
-    }
-
-    private fun handleTap(x: Float, y: Float) {
-        for (h in 0 until hitCount) {
-            val hit = hits[h]
-            if (!hit.rect.contains(x, y)) continue
-            if (hit.index == activeIndex()) {
-                val item = activeItems().getOrNull(hit.index) ?: return
-                activate(item, Rect(hit.iconRect))
-            } else {
-                setActiveIndex(hit.index)
-                callbacks?.onSound(SOUND_MOVE)
-                resetMarquee()
-                invalidate()
-            }
-            return
-        }
-        for (h in 0 until catHitCount) {
-            val hit = catHits[h]
-            if (!hit.rect.contains(x, y)) continue
-            if (targetDepth > 0) {
-                targetDepth = 0
-                callbacks?.onSound(SOUND_BACK)
-            } else if (hit.index != catIndex) {
-                catIndex = hit.index
-                callbacks?.onSound(SOUND_MOVE)
-            }
-            resetMarquee()
-            invalidate()
-            return
-        }
-    }
-
-    private fun handleLongPress(x: Float, y: Float) {
-        for (h in 0 until hitCount) {
-            val hit = hits[h]
-            if (!hit.rect.contains(x, y)) continue
-            val item = activeItems().getOrNull(hit.index) ?: return
-            if (hit.index != activeIndex()) {
-                setActiveIndex(hit.index)
-                resetMarquee()
-                invalidate()
-            }
-            callbacks?.onLongPressItem(item, Rect(hit.iconRect))
-            return
-        }
     }
 
     private fun activateSelected() {

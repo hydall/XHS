@@ -23,6 +23,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(K_AMOUNT, 1).coerceIn(0, 2)
         set(v) = sp.edit().putInt(K_AMOUNT, v.coerceIn(0, 2)).apply()
 
+    /** 0 = follow the clock, 1 = always day, 2 = always night */
+    var dayNight: Int
+        get() = sp.getInt(K_DAY_NIGHT, 0).coerceIn(0, 2)
+        set(v) = sp.edit().putInt(K_DAY_NIGHT, v.coerceIn(0, 2)).apply()
+
     var particles: Boolean
         get() = sp.getBoolean(K_PARTICLES, true)
         set(v) = sp.edit().putBoolean(K_PARTICLES, v).apply()
@@ -65,6 +70,7 @@ class Prefs(context: Context) {
         const val K_THEME = "theme"
         const val K_SPEED = "wave_speed"
         const val K_AMOUNT = "wave_amount"
+        const val K_DAY_NIGHT = "day_night"
         const val K_PARTICLES = "particles"
         const val K_SOUNDS = "sounds"
         const val K_FULLSCREEN = "fullscreen"

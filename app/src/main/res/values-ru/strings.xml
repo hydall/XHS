@@ -39,6 +39,7 @@
 
     <!-- theme settings -->
     <string name="th_color">Цвет фона</string>
+    <string name="th_daynight">День / Ночь</string>
     <string name="th_wave_speed">Скорость волны</string>
     <string name="th_wave_amount">Яркость волны</string>
     <string name="th_particles">Искры</string>
@@ -60,14 +61,17 @@
     <string name="color_red">Красный</string>
     <string name="color_pink">Розовый</string>
     <string name="color_purple">Фиолетовый</string>
-    <string name="color_indigo">Индиго</string>
     <string name="color_silver">Серебристый</string>
-    <string name="color_graphite">Графитовый</string>
+    <string name="color_magenta">Пурпурный</string>
+    <string name="color_brown">Коричневый</string>
 
     <!-- values -->
     <string name="value_selected">Выбрано</string>
     <string name="value_on">Вкл.</string>
     <string name="value_off">Выкл.</string>
+    <string name="daynight_auto">Автоматически</string>
+    <string name="daynight_day">День</string>
+    <string name="daynight_night">Ночь</string>
     <string name="speed_slow">Медленно</string>
     <string name="speed_normal">Обычно</string>
     <string name="speed_fast">Быстро</string>

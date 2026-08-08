@@ -21,8 +21,13 @@ class WaveView(context: Context) : GLSurfaceView(context) {
         isClickable = false
     }
 
-    fun applyTheme(theme: XmbTheme) {
-        waveRenderer.setColors(theme.bgTop, theme.bgBottom, theme.wave)
+    fun applyTheme(theme: XmbTheme, night: Boolean) {
+        waveRenderer.setGradient(
+            theme.start(night),
+            theme.end(night),
+            theme.angle(night),
+            theme.accent(night)
+        )
     }
 
     fun setWaveSpeed(factor: Float) {
