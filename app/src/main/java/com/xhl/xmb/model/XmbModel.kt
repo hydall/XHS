@@ -1,0 +1,57 @@
+package com.xhl.xmb.model
+
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+
+/**
+ * What happens when the cross-point item is activated.
+ *
+ * The view itself only knows how to open and close sub columns; everything
+ * else is handed back to the host so that the menu tree stays declarative.
+ */
+sealed class XmbAction {
+
+    /** Opens a new column to the right, exactly like Settings > Display Settings on a PS3. */
+    class Submenu(val provider: () -> List<XmbItem>) : XmbAction()
+
+    /** Starts an app / intent. Gets the on screen bounds of the icon for the zoom animation. */
+    class Launch(val start: (Rect) -> Unit) : XmbAction()
+
+    /** Immediate action (toggle, colour change...). The menu is rebuilt afterwards. */
+    class Command(val perform: () -> Unit) : XmbAction()
+
+    /** Closes the current sub column. */
+    object Back : XmbAction()
+
+    object None : XmbAction()
+}
+
+/**
+ * A single row of the vertical bar.
+ *
+ * Exactly one of [glyph], [swatch] or [iconLoader] is used to paint the icon.
+ */
+class XmbItem(
+    val id: String,
+    val label: String,
+    val sub: String? = null,
+    /** Key of a built in vector glyph, see [com.xhl.xmb.ui.Glyphs]. */
+    val glyph: String? = null,
+    /** Solid colour disc, used by the theme colour picker. */
+    val swatch: Int? = null,
+    /** Cache key of an application icon. */
+    val iconKey: String? = null,
+    /** Loads the application icon lazily, off the main thread. */
+    val iconLoader: (() -> Drawable?)? = null,
+    val action: XmbAction = XmbAction.None,
+    /** Long press payload (used for app info / uninstall). */
+    val packageName: String? = null
+)
+
+/** One column of the horizontal bar. */
+class XmbCategory(
+    val id: String,
+    val label: String,
+    val glyph: String,
+    val items: List<XmbItem>
+)
