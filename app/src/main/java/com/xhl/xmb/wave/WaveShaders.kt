@@ -74,8 +74,8 @@ float strandY(float u, float s, float t) {
     y += 0.022 * sin(x * 2.70 + t * 0.27 + s * 0.90);
     y += 0.010 * sin(x * 4.30 - t * 0.23 + s * 1.40);
     // the bundle breathes: strands squeeze together, then fan apart again
-    float fan = 0.35 + 0.65 * (0.5 + 0.5 * sin(x * 0.70 + t * 0.16));
-    y += s * 0.052 * fan;
+    float fan = 0.42 + 0.58 * (0.5 + 0.5 * sin(x * 0.70 + t * 0.16));
+    y += s * 0.062 * fan;
     return y;
 }
 
@@ -131,7 +131,7 @@ void main() {
 
     // squeeze the cloud towards the middle of the screen, where the wave runs
     float d = (aSeed.y - 0.5) * 2.0;
-    float y = 0.02 + sign(d) * d * d * 0.60;
+    float y = 0.02 + sign(d) * d * d * 0.42;
 
     vec2 wobble = vec2(0.0, 0.010 * sin(uTime * (0.35 + aSeed.z) + aSeed.x * 21.0));
     gl_Position = vec4(x, y + wobble.y, 0.0, 1.0);

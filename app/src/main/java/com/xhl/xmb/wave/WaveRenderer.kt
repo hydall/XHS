@@ -24,7 +24,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
         /** Segments along one strand; more means a smoother S curve. */
         const val SEGMENTS = 168
 
-        const val DOTS = 260
+        const val DOTS = 320
 
         val VERTS_PER_STRAND = (SEGMENTS + 1) * 2
     }
@@ -181,8 +181,8 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES20.glUniform1f(waveTime, phase)
         GLES20.glUniform1f(waveCount, STRANDS.toFloat())
         GLES20.glUniform1f(waveAspect, width.toFloat() / height.toFloat())
-        // roughly a two pixel wide ribbon, expressed in normalised device units
-        GLES20.glUniform1f(waveHalfWidth, 2.2f / height.toFloat())
+        // half width of a strand, in normalised device units: one pixel is 2/h
+        GLES20.glUniform1f(waveHalfWidth, 2.2f * 2f / height.toFloat())
         GLES20.glUniform1f(waveAmp, 1f)
         val t = tint
         GLES20.glUniform3f(waveTint, t[0], t[1], t[2])
@@ -213,7 +213,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
         if (dotProgram == 0) return
         GLES20.glUseProgram(dotProgram)
         GLES20.glUniform1f(dotTime, phase)
-        GLES20.glUniform1f(dotSize, (height * 0.0022f + 1.4f))
+        GLES20.glUniform1f(dotSize, (height * 0.0018f + 1.2f))
         val t = tint
         GLES20.glUniform3f(dotTint, t[0], t[1], t[2])
         GLES20.glUniform1f(dotOpacity, 0.85f * intensity)
