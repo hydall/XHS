@@ -49,7 +49,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private lateinit var menu: MenuBuilder
     private lateinit var wave: WaveView
     private lateinit var xmb: XmbView
-    private val sound = XmbSound()
+    private val sound = XmbSound(this)
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -125,11 +125,15 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         applyDisplayPrefs()
         loadMenu(true)
 
-        io.execute { sound.prepare() }
+        io.execute {
+            sound.prepare()
+            main.post { sound.startBgm() }
+        }
     }
 
     override fun onStart() {
         super.onStart()
+        sound.startBgm()
         val filter = IntentFilter()
         filter.addAction(Intent.ACTION_PACKAGE_ADDED)
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED)
@@ -143,6 +147,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onStop() {
         super.onStop()
+        sound.stopBgm()
         try {
             unregisterReceiver(packageReceiver)
         } catch (t: Throwable) {
@@ -157,6 +162,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         applyDisplayPrefs()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
+        if (menuLoaded) sound.play(XmbSound.UNLOCK)
     }
 
     override fun onPause() {
@@ -254,6 +260,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             getString(R.string.opt_app_info),
             getString(R.string.opt_uninstall)
         )
+        sound.play(XmbSound.NOTICE)
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(item.label)
             .setItems(labels) { _, which ->
@@ -274,6 +281,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
                 }
             }
             .setNegativeButton(R.string.opt_cancel, null)
+            .setOnDismissListener { sound.play(XmbSound.NOTICE_BACK) }
             .show()
     }
 

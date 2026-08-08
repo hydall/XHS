@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import com.xhl.xmb.R
 
 /**
  * The XMB icon set, drawn as vector geometry on a 100x100 grid.
@@ -51,6 +52,19 @@ object Glyphs {
     const val TOGGLE_ON = "toggle_on"
     const val TOGGLE_OFF = "toggle_off"
     const val SCREEN_FULL = "screen_full"
+
+    /**
+     * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
+     * Keys not listed here fall back to the hand drawn vectors above.
+     */
+    val ORIGINAL: Map<String, Int> = mapOf(
+        SETTINGS to R.drawable.orig_layer_32,
+        PHOTO to R.drawable.orig_layer_40,
+        FRIENDS to R.drawable.orig_add_user_copy
+    )
+
+    /** Resource id of the original icon for [key], or 0 if it is hand drawn. */
+    fun originalRes(key: String): Int = ORIGINAL[key] ?: 0
 
     /**
      * Draws [key] centred in a [size] x [size] box whose top left corner is the

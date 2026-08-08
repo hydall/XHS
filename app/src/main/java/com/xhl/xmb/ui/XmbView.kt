@@ -15,11 +15,13 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.AttributeSet
+import androidx.core.content.res.ResourcesCompat
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import com.xhl.xmb.R
 import com.xhl.xmb.model.XmbAction
 import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
@@ -53,6 +55,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val SOUND_MOVE = 0
         const val SOUND_ENTER = 1
         const val SOUND_BACK = 2
+        const val SOUND_MOVE_DOWN = 3
+        const val SOUND_LAUNCH = 4
 
         private const val AXIS_NONE = 0
         private const val AXIS_X = 1
@@ -103,6 +107,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     // --------------------------------------------------------------- paints
 
+    /** The console font shipped in res/font, falling back to sans-serif-light. */
+    private val uiTypeface: Typeface? = try {
+        ResourcesCompat.getFont(context, R.font.xmb)
+    } catch (t: Throwable) {
+        null
+    }
+
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val swatchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -116,15 +127,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         alpha = 90
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
     }
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
     }
     private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
         textAlign = Paint.Align.RIGHT
     }
@@ -363,7 +374,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, shadow)
 
         glyphCache?.clear()
-        glyphCache = GlyphCache((catIconSel * 1.1f).toInt().coerceAtLeast(24))
+        glyphCache = GlyphCache(context, (catIconSel * 1.1f).toInt().coerceAtLeast(24))
         iconCache?.shutdown()
         iconCache = IconCache((itemIconSel * 1.35f).toInt().coerceAtLeast(24)) { invalidate() }
 
@@ -713,7 +724,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val next = (current + delta).coerceIn(0, items.size - 1)
         if (next == current) return
         setActiveIndex(next)
-        callbacks?.onSound(SOUND_MOVE)
+        callbacks?.onSound(if (delta > 0) SOUND_MOVE_DOWN else SOUND_MOVE)
         resetMarquee()
         invalidate()
     }
@@ -765,7 +776,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
 
             is XmbAction.Launch -> {
-                callbacks?.onSound(SOUND_ENTER)
+                callbacks?.onSound(SOUND_LAUNCH)
                 action.start(source)
             }
 
