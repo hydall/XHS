@@ -15,11 +15,14 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.AttributeSet
+import androidx.core.content.res.ResourcesCompat
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import com.xhl.xmb.R
 import com.xhl.xmb.model.XmbAction
 import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
@@ -53,6 +56,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val SOUND_MOVE = 0
         const val SOUND_ENTER = 1
         const val SOUND_BACK = 2
+        const val SOUND_MOVE_DOWN = 3
+        const val SOUND_LAUNCH = 4
 
         private const val AXIS_NONE = 0
         private const val AXIS_X = 1
@@ -103,6 +108,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     // --------------------------------------------------------------- paints
 
+    /** The console font shipped in res/font, falling back to sans-serif-light. */
+    private val uiTypeface: Typeface? = try {
+        ResourcesCompat.getFont(context, R.font.xmb)
+    } catch (t: Throwable) {
+        null
+    }
+
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val swatchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -116,15 +128,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         alpha = 90
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
     }
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
     }
     private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
         textAlign = Paint.Align.RIGHT
     }
@@ -343,14 +355,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         scale = min(w, h) / 720f
         crossX = w * 0.235f
-        barY = h * 0.34f
+        barY = h * 0.30f
         catSpacing = 150f * scale
         catIconSel = 86f * scale
         catIconUn = 62f * scale
         itemSpacing = 80f * scale
         itemIconSel = 58f * scale
         itemIconUn = 44f * scale
-        selY = barY + 118f * scale
+        selY = barY - 90f * scale
         sepGap = 12f * scale
         textLeft = itemIconSel * 0.5f + 18f * scale
 
@@ -363,7 +375,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, shadow)
 
         glyphCache?.clear()
-        glyphCache = GlyphCache((catIconSel * 1.1f).toInt().coerceAtLeast(24))
+        glyphCache = GlyphCache(context, (catIconSel * 1.1f).toInt().coerceAtLeast(24))
         iconCache?.shutdown()
         iconCache = IconCache((itemIconSel * 1.35f).toInt().coerceAtLeast(24)) { invalidate() }
 
@@ -659,7 +671,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun fadeTop(y: Float): Float {
-        val start = barY - 70f * scale
+        val start = barY - 260f * scale
         val end = barY + 26f * scale
         return ((y - start) / (end - start)).coerceIn(0f, 1f)
     }
@@ -713,7 +725,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val next = (current + delta).coerceIn(0, items.size - 1)
         if (next == current) return
         setActiveIndex(next)
-        callbacks?.onSound(SOUND_MOVE)
+        callbacks?.onSound(if (delta > 0) SOUND_MOVE_DOWN else SOUND_MOVE)
+        haptic()
         resetMarquee()
         invalidate()
     }
@@ -733,6 +746,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (next == catIndex) return
         catIndex = next
         callbacks?.onSound(SOUND_MOVE)
+        haptic()
         resetMarquee()
         invalidate()
     }
@@ -740,6 +754,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun activateSelected() {
         val item = activeItems().getOrNull(activeIndex()) ?: return
         activate(item, selectedIconRect())
+    }
+
+    /** Short tick so flipping through the bar/columns is felt, not only heard. */
+    private fun haptic() {
+        try {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } catch (t: Throwable) {
+            // feedback is optional
+        }
     }
 
     /** The active column always settles on the cross point. */
@@ -765,7 +788,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
 
             is XmbAction.Launch -> {
-                callbacks?.onSound(SOUND_ENTER)
+                callbacks?.onSound(SOUND_LAUNCH)
                 action.start(source)
             }
 

@@ -1,38 +1,65 @@
 package com.xhl.xmb.audio
 
+import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.sin
+import android.media.SoundPool
+import com.xhl.xmb.R
 
 /**
- * The little menu blips. There is no way to ship the console samples, so the
- * three sounds are synthesised: a short glassy tick when the cursor moves and
- * two chirps for entering and leaving a column.
+ * The little menu blips, played from the `.ogg` samples shipped in res/raw.
+ * The pool is built off the main thread, sound is optional and must never
+ * break navigation.
  */
-class XmbSound {
+class XmbSound(private val context: Context) {
 
     companion object {
         const val MOVE = 0
         const val ENTER = 1
         const val BACK = 2
-        private const val RATE = 44100
+        const val MOVE_DOWN = 3
+        const val LAUNCH = 4
+        const val NOTICE = 5
+        const val NOTICE_BACK = 6
+        const val UNLOCK = 7
+
+        private const val BGM_VOLUME = 0.35f
     }
 
     @Volatile
     var enabled: Boolean = true
 
-    private val tracks = HashMap<Int, AudioTrack>()
+    @Volatile
+    private var ready = false
 
-    /** Builds the PCM buffers. Call it off the main thread. */
+    private val pool = SoundPool.Builder()
+        .setMaxStreams(8)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        .build()
+
+    private val ids = HashMap<Int, Int>()
+    private var bgmId = 0
+    private var bgmStream = 0
+    private var bgmPlaying = false
+
+    /** Loads every sample into the pool. Call it off the main thread. */
     fun prepare() {
-        if (tracks.isNotEmpty()) return
+        if (ready) return
         try {
-            tracks[MOVE] = build(tick(0.055f, 1180f))
-            tracks[ENTER] = build(chirp(0.11f, 760f, 1560f))
-            tracks[BACK] = build(chirp(0.11f, 1420f, 700f))
+            ids[MOVE] = load(R.raw.up)
+            ids[MOVE_DOWN] = load(R.raw.down)
+            ids[ENTER] = load(R.raw.ok)
+            ids[BACK] = load(R.raw.cancel)
+            ids[LAUNCH] = load(R.raw.launch)
+            ids[NOTICE] = load(R.raw.notice)
+            ids[NOTICE_BACK] = load(R.raw.notice_back)
+            ids[UNLOCK] = load(R.raw.unlock)
+            bgmId = load(R.raw.bgm)
+            ready = true
         } catch (t: Throwable) {
             release()
         }
@@ -40,78 +67,45 @@ class XmbSound {
 
     fun play(kind: Int) {
         if (!enabled) return
-        val track = tracks[kind] ?: return
+        val id = ids[kind] ?: return
         try {
-            track.stop()
-        } catch (t: Throwable) {
-            // not playing yet, nothing to stop
-        }
-        try {
-            track.reloadStaticData()
-            track.play()
+            pool.play(id, 1f, 1f, 1, 0, 1f)
         } catch (t: Throwable) {
             // audio is optional, never let it break navigation
         }
     }
 
+    /** Looping background music for the launcher itself. */
+    fun startBgm() {
+        if (!enabled || bgmPlaying || bgmId == 0) return
+        try {
+            bgmStream = pool.play(bgmId, BGM_VOLUME, BGM_VOLUME, 1, -1, 1f)
+            bgmPlaying = true
+        } catch (t: Throwable) {
+            // audio is optional
+        }
+    }
+
+    fun stopBgm() {
+        if (!bgmPlaying) return
+        try {
+            pool.stop(bgmStream)
+        } catch (t: Throwable) {
+            // ignored
+        }
+        bgmPlaying = false
+    }
+
     fun release() {
-        for (track in tracks.values) {
-            try {
-                track.release()
-            } catch (t: Throwable) {
-                // ignored
-            }
+        try {
+            pool.release()
+        } catch (t: Throwable) {
+            // ignored
         }
-        tracks.clear()
+        ready = false
+        bgmPlaying = false
+        ids.clear()
     }
 
-    private fun build(samples: ShortArray): AudioTrack {
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(samples.size * 2)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-        track.write(samples, 0, samples.size)
-        track.setVolume(0.22f)
-        return track
-    }
-
-    private fun tick(seconds: Float, frequency: Float): ShortArray {
-        val count = (RATE * seconds).toInt()
-        val out = ShortArray(count)
-        for (i in 0 until count) {
-            val t = i.toFloat() / RATE
-            val env = exp(-t * 46f) * (1f - exp(-t * 900f))
-            val w = 2.0 * PI * frequency * t
-            val value = (sin(w) * 0.78 + sin(w * 2.0) * 0.22).toFloat() * env
-            out[i] = (value * 26000f).toInt().toShort()
-        }
-        return out
-    }
-
-    private fun chirp(seconds: Float, from: Float, to: Float): ShortArray {
-        val count = (RATE * seconds).toInt()
-        val out = ShortArray(count)
-        var phase = 0.0
-        for (i in 0 until count) {
-            val t = i.toFloat() / RATE
-            val frequency = from + (to - from) * (t / seconds)
-            phase += 2.0 * PI * frequency / RATE
-            val env = exp(-t * 20f) * (1f - exp(-t * 700f))
-            out[i] = (sin(phase).toFloat() * env * 24000f).toInt().toShort()
-        }
-        return out
-    }
+    private fun load(rawRes: Int): Int = pool.load(context, rawRes, 1)
 }

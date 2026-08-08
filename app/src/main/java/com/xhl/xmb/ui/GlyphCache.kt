@@ -1,11 +1,13 @@
 package com.xhl.xmb.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.util.LruCache
+import androidx.core.content.res.ResourcesCompat
 
 /**
  * Rasterises [Glyphs] once per key and keeps the result around.
@@ -13,8 +15,12 @@ import android.util.LruCache
  * Each glyph is baked together with the soft XMB halo: a blurred copy of its own
  * alpha channel, drawn twice underneath the crisp shape. The blur needs a
  * software canvas, which is exactly what rendering into a Bitmap gives us.
+ *
+ * Keys that have an original PS3 icon (see [Glyphs.ORIGINAL]) are drawn from the
+ * bundled vector drawables instead of the hand drawn geometry; the halo is
+ * applied to them the same way.
  */
-class GlyphCache(private val renderSize: Int) {
+class GlyphCache(private val context: Context, private val renderSize: Int) {
 
     /** Extra room around the glyph so the halo is not clipped. */
     private val pad: Float = renderSize * 0.22f
@@ -42,7 +48,31 @@ class GlyphCache(private val renderSize: Int) {
         val shape = Bitmap.createBitmap(bitmapSize, bitmapSize, Bitmap.Config.ARGB_8888)
         val sc = Canvas(shape)
         sc.translate(pad, pad)
-        Glyphs.render(sc, key, renderSize.toFloat(), Color.WHITE)
+
+        val res = Glyphs.originalRes(key)
+        if (res != 0) {
+            val d = try {
+                ResourcesCompat.getDrawable(context.resources, res, null)
+            } catch (t: Throwable) {
+                null
+            }
+            if (d != null) {
+                val inset = renderSize * 0.06f
+                d.setBounds(0, 0, renderSize, renderSize)
+                d.mutate().setTint(Color.WHITE)
+                sc.save()
+                sc.translate(inset, inset)
+                sc.scale(
+                    (renderSize - inset * 2f) / renderSize,
+                    (renderSize - inset * 2f) / renderSize
+                )
+                d.draw(sc)
+                sc.restore()
+                d.clearColorFilter()
+            }
+        } else {
+            Glyphs.render(sc, key, renderSize.toFloat(), Color.WHITE)
+        }
 
         val out = Bitmap.createBitmap(bitmapSize, bitmapSize, Bitmap.Config.ARGB_8888)
         val oc = Canvas(out)
