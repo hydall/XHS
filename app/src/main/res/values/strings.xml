@@ -50,7 +50,7 @@
     <string name="th_clock_style">Original PS3 Clock</string>
     <string name="th_text_size">Text Size</string>
     <string name="th_icon_size">Icon Size</string>
-    <string name="th_app_icon">Application Icon</string>
+    <string name="th_app_icon">Application Icon Style</string>
     <string name="th_category_position">Category Position</string>
     <string name="th_item_position">Category Item Position</string>
     <string name="th_reset">Reset to Defaults</string>
@@ -93,10 +93,10 @@
     <string name="position_left">Left</string>
     <string name="position_right">Right</string>
     <string name="drag_to_set">Drag to set</string>
-    <string name="app_icon_tv">Android TV banner</string>
+    <string name="app_icon_tv">Wide</string>
     <string name="app_icon_round">Round</string>
     <string name="app_icon_square">Square</string>
-    <string name="app_icon_material_you">Material You</string>
+    <string name="app_icon_material_you">Rounded</string>
 
     <!-- about -->
     <string name="about_model">Model</string>

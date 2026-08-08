@@ -63,7 +63,7 @@ class Prefs(context: Context) {
         get() = scaledPreference(K_ICON_SIZE)
         set(v) = sp.edit().putInt(K_ICON_SIZE, v.coerceIn(70, 140)).apply()
 
-    /** 0 = Android TV banner, 1 = round, 2 = square, 3 = Material You. */
+    /** 0 = wide, 1 = round, 2 = square, 3 = rounded. */
     var appIconMode: Int
         get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
         set(v) = sp.edit().putInt(K_APP_ICON_MODE, v.coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)).apply()

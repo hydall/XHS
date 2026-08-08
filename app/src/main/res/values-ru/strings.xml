@@ -50,7 +50,7 @@
     <string name="th_clock_style">Оригинальные часы PS3</string>
     <string name="th_text_size">Размер текста</string>
     <string name="th_icon_size">Размер значков</string>
-    <string name="th_app_icon">Значок приложения</string>
+    <string name="th_app_icon">Стиль значков приложений</string>
     <string name="th_category_position">Положение категорий</string>
     <string name="th_item_position">Положение элементов категории</string>
     <string name="th_reset">Сбросить настройки</string>
@@ -93,10 +93,10 @@
     <string name="position_left">Влево</string>
     <string name="position_right">Вправо</string>
     <string name="drag_to_set">Проведите, чтобы настроить</string>
-    <string name="app_icon_tv">Баннер Android TV</string>
+    <string name="app_icon_tv">Широкий</string>
     <string name="app_icon_round">Круглый</string>
     <string name="app_icon_square">Квадратный</string>
-    <string name="app_icon_material_you">Material You</string>
+    <string name="app_icon_material_you">Скруглённый</string>
 
     <!-- about -->
     <string name="about_model">Модель</string>

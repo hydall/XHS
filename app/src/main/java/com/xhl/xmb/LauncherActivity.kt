@@ -81,7 +81,6 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         repository = AppRepository(this)
         menu = MenuBuilder(this, prefs, this)
         sound.enabled = prefs.sounds
-        updateLauncherIcon()
 
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -214,6 +213,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             prefs.categoryVerticalOffset,
             prefs.itemHorizontalOffset
         )
+        xmb.setAppIconMode(prefs.appIconMode)
         sound.enabled = prefs.sounds
 
         requestedOrientation = if (prefs.forceLandscape) {
@@ -334,31 +334,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     }
 
     override fun onAppIconModeChanged() {
-        updateLauncherIcon()
-    }
-
-    private fun updateLauncherIcon() {
-        val packageManager = packageManager
-        val aliases = arrayOf(
-            "IconAndroidTv",
-            "IconRound",
-            "IconSquare",
-            "IconMaterialYou"
-        )
-        val selected = aliases[prefs.appIconMode]
-        for (alias in aliases) {
-            val component = ComponentName(this, "$packageName.$alias")
-            val state = if (alias == selected) {
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            } else {
-                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            }
-            packageManager.setComponentEnabledSetting(
-                component,
-                state,
-                android.content.pm.PackageManager.DONT_KILL_APP
-            )
-        }
+        xmb.setAppIconMode(prefs.appIconMode)
     }
 
     // ---------------------------------------------------------------- utils
