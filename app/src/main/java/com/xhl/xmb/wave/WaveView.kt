@@ -13,7 +13,9 @@ class WaveView(context: Context) : GLSurfaceView(context) {
     private val waveRenderer = WaveRenderer()
 
     init {
-        setEGLContextClientVersion(2)
+        // ES 3.0: the wave needs vertex texture fetch, filterable float textures
+        // and screen space derivatives, none of which ES 2.0 guarantees
+        setEGLContextClientVersion(3)
         setRenderer(waveRenderer)
         renderMode = RENDERMODE_CONTINUOUSLY
         preserveEGLContextOnPause = true

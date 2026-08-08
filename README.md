@@ -34,17 +34,30 @@
 
 ### Фон — волна
 
-Волна на PS3 — это не светящаяся лента, а пучок из множества волосяных, почти белых
-нитей, идущих через весь экран одной медленной S-образной волной: они то сходятся в
-жгут, то расходятся веером. Фон под ними — диагональный градиент из двух цветов.
-Сделано в три прохода, как на консоли (`wave/`):
+Волна воспроизводится по разбору проекта
+[linkev/PlayStation-3-XMB](https://github.com/linkev/PlayStation-3-XMB) (MIT), где
+модуль прошивки `spline.elf` (SPU) был дизассемблирован в Ghidra. Оттуда известна
+форма настоящего конвейера: по DMA приходят два блока — `b300` (16 скаляров) и
+`b380` (поток дескрипторов), из `b380` собирается таблица на 361 запись по четыре
+float, `b300` подмешивается в каждую запись, записи нормализуются, и кернел из
+восьми итераций обходит таблицу, выдавая по восемь векторов за итерацию. Реальное
+содержимое `b380` пока никем не выгружено с консоли, поэтому оно синтезируется — как
+и в оригинальном проекте.
+
+Сделано в три прохода (`wave/`):
 
 1. **градиент** — фрагментный шейдер, два цвета под заданным углом, плюс дизеринг
    (чтобы не было полос на 8-битных матрицах);
-2. **волна** — 18 нитей, каждая рисуется тонкой лентой шириной ~4 px, чей «хребет»
-   считается прямо в вершинном шейдере (сумма четырёх синусоид плюс дыхание пучка),
-   аддитивное смешивание;
-3. **искры** — аддитивные point-sprite'ы, сгущённые вокруг полосы волны.
+2. **волна** — сетка 100×100 прямо в clip space. Высота каждой вершины берётся из
+   маленькой float-текстуры (256×64), которую `SplinePipeline` пересчитывает на CPU
+   каждый кадр: кернел → 28 контрольных точек → кубический B-сплайн вдоль строки.
+   Вершинный шейдер добавляет деформацию (FFD), а яркость — френелевский член по
+   нормали, взятой из экранных производных. Ряды сетки ложатся почти друг на друга,
+   и получается тот самый пучок тонких светящихся лент;
+3. **искры** — аддитивные point-sprite'ы.
+
+Порт конвейера проверен против исходного JavaScript: на 200 кадрах максимальное
+расхождение по всем 16384 текселям — 6e-8, то есть только округление float.
 
 **Смена цвета.** Настройки → Настройки темы → Цвет фона. Это 12 настоящих градиентов
 PS3 — каждый со своими двумя цветами и углом, в дневном и ночном варианте, — плюс
@@ -97,7 +110,7 @@ app/src/main/java/com/xhl/xmb/
 │   ├── Glyphs.kt              векторные иконки XMB
 │   ├── GlyphCache.kt          растеризация иконок с ореолом
 │   └── IconCache.kt           иконки приложений (фоновая загрузка, LRU)
-├── wave/                      фон: GLSurfaceView + шейдер волны
+├── wave/                      фон: GLSurfaceView, конвейер сплайна и шейдеры
 └── audio/XmbSound.kt          синтез звуков меню
 ```
 
@@ -105,7 +118,7 @@ app/src/main/java/com/xhl/xmb/
 
 **Note (EN).** An Android home-screen replacement that recreates the PlayStation 3 /
 PSP XrossMediaBar: the crossing horizontal/vertical bars with hand-drawn vector XMB
-icons and continuous distance-driven animation, the animated wave background as a
-GLSL ES 2.0 shader with a full colour picker (including the PS3 "colour of the month"
+icons and continuous distance-driven animation, the animated wave background ported from the
+reverse engineered PS3 spline pipeline, with a full colour picker (including the PS3 "colour of the month"
 mode), and gesture navigation — vertical swipes move through the current column,
 horizontal swipes change columns, tap launches the selected item.
