@@ -355,14 +355,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         scale = min(w, h) / 720f
         crossX = w * 0.235f
-        barY = h * 0.34f
+        barY = h * 0.30f
         catSpacing = 150f * scale
         catIconSel = 86f * scale
         catIconUn = 62f * scale
         itemSpacing = 80f * scale
         itemIconSel = 58f * scale
         itemIconUn = 44f * scale
-        selY = barY + 118f * scale
+        selY = barY - 90f * scale
         sepGap = 12f * scale
         textLeft = itemIconSel * 0.5f + 18f * scale
 
@@ -671,7 +671,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun fadeTop(y: Float): Float {
-        val start = barY - 70f * scale
+        val start = barY - 260f * scale
         val end = barY + 26f * scale
         return ((y - start) / (end - start)).coerceIn(0f, 1f)
     }

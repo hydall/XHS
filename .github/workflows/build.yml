@@ -37,8 +37,6 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      # A release asset is a direct .apk link, so the build can be installed
-      # straight from a phone instead of unzipping a workflow artifact.
       - name: Publish APK as a release
         if: github.ref == 'refs/heads/claude/xmb-android-launcher-yu9hrr'
         uses: softprops/action-gh-release@v2
