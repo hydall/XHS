@@ -175,6 +175,13 @@ class MenuBuilder(
             action = XmbAction.Submenu { categoryItems() }
         ),
         XmbItem(
+            id = "th_category_labels",
+            label = s(R.string.th_category_labels),
+            sub = s(categoryLabelsName(prefs.categoryLabels)),
+            glyph = Glyphs.APPS,
+            action = XmbAction.Submenu { categoryLabelItems() }
+        ),
+        XmbItem(
             id = "th_color",
             label = s(R.string.th_color),
             sub = s(XmbThemes.byId(prefs.themeId).nameRes),
@@ -318,6 +325,26 @@ class MenuBuilder(
 
     private fun controlModeName(mode: Int): Int =
         if (mode == Prefs.CONTROL_TAP) R.string.control_tap else R.string.control_swipe
+
+    /** Whether the bar writes a name under every category or only under one. */
+    private fun categoryLabelItems(): List<XmbItem> = listOf(
+        categoryLabelItem(Prefs.LABELS_CURRENT, R.string.labels_current, R.string.labels_current_sub),
+        categoryLabelItem(Prefs.LABELS_ALL, R.string.labels_all, R.string.labels_all_sub)
+    )
+
+    private fun categoryLabelItem(mode: Int, labelRes: Int, subRes: Int): XmbItem = XmbItem(
+        id = "category_labels_$mode",
+        label = s(labelRes),
+        sub = if (prefs.categoryLabels == mode) s(R.string.value_selected) else s(subRes),
+        glyph = Glyphs.APPS,
+        action = XmbAction.Command {
+            prefs.categoryLabels = mode
+            host.onDisplayPrefsChanged()
+        }
+    )
+
+    private fun categoryLabelsName(mode: Int): Int =
+        if (mode == Prefs.LABELS_ALL) R.string.labels_all else R.string.labels_current
 
     // ------------------------------------------------------ custom categories
 

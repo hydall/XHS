@@ -126,6 +126,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             invalidate()
         }
 
+    /** True writes a label under every category, false only under the current one. */
+    var allCategoryLabels: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     // --------------------------------------------------------------- layout
 
     private var scale = 1f
@@ -680,8 +688,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val x = crossX + (c - catPos) * catSpacing + submenuShift + itemOffsetX
             if (x < -catSpacing || x > width + catSpacing) continue
             val prox = max(0f, 1f - abs(c - catPos))
-            // Tap control gives every category the same weight: no growing, no
-            // halo, and a label under each one so it can be aimed at.
+            // Tap control gives every category the same weight: no growing and
+            // no halo, so nothing is singled out on the bar.
             val emphasis = if (tapMode) 1f else prox
             val size = catIconUn + (catIconSel - catIconUn) * emphasis
             val alpha = (0.5f + 0.5f * emphasis) * dim
@@ -707,7 +715,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     )
                 )
             }
-            if (tapMode || c == catIndex) {
+            if (allCategoryLabels || c == catIndex) {
                 categoryLabelPaint.textSize = categoryLabelSize * (0.85f + 0.15f * emphasis)
                 categoryLabelPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
                 if (tapMode) {
@@ -871,11 +879,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // Complete 1.33-second cycle: 80% glow, 20% glow, then 80% again.
             val phase = (SystemClock.uptimeMillis() % 1_333L) / 1_333f
             val glowAlpha = 0.5f + 0.3f * cos(phase * (Math.PI * 2.0).toFloat())
+            // Tied to the alpha of the label, so the glow leaves with the text.
             labelPaint.setShadowLayer(
                 8f * scale,
                 0f,
                 0f,
-                Color.argb((glowAlpha * 255f).toInt(), 255, 255, 255)
+                Color.argb(
+                    (glowAlpha * labelPaint.alpha).toInt().coerceIn(0, 255),
+                    255, 255, 255
+                )
             )
             selectionGlowRunning = true
         }
@@ -995,9 +1007,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /**
      * What replaces the selection halo in tap mode: a soft drop shadow that
      * keeps every label readable over the wave without singling any row out.
+     *
+     * The shadow carries the alpha the text was given, so a row fading out
+     * under the category bar takes its shadow with it instead of leaving a
+     * dark smudge behind. Call this after setting the alpha of the paint.
      */
     private fun applyLabelShadow(paint: Paint) {
-        paint.setShadowLayer(6f * scale, 0f, 2.5f * scale, 0xB3000000.toInt())
+        val shade = (paint.alpha * 0.7f).toInt().coerceIn(0, 255)
+        paint.setShadowLayer(6f * scale, 0f, 2.5f * scale, shade shl 24)
     }
 
     private fun drawGlow(canvas: Canvas, cx: Float, cy: Float, size: Float, alpha: Float) {
@@ -1309,13 +1326,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun tapItem(target: HitTarget) {
         val item = activeItems().getOrNull(target.index) ?: return
-        if (target.index != activeIndex()) {
-            editingSlider = null
+        if (item.action !== editingSlider) editingSlider = null
+        // A sub column grows out of its parent row, so that row does have to
+        // travel to the cross point first. Everything else opens where it
+        // stands: with tap control the column is scrolled by swiping it, not
+        // by touching what is in it.
+        if (item.action is XmbAction.Submenu && target.index != activeIndex()) {
             setActiveIndex(target.index)
             haptic()
         }
-        // The column slides the row up to the cross point, but the launch
-        // animation grows out of where it was actually touched.
+        // The launch animation grows out of the row that was actually touched.
         activate(item, iconRect(target.iconX, target.iconY))
     }
 

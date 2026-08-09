@@ -32,6 +32,7 @@
     <!-- theme settings -->
     <string name="th_control">Control Mode</string>
     <string name="th_categories">Categories</string>
+    <string name="th_category_labels">Category Labels</string>
     <string name="th_color">Background Colour</string>
     <string name="th_daynight">Day / Night</string>
     <string name="th_wave_speed">Wave Speed</string>
@@ -95,6 +96,10 @@
     <string name="app_icon_round">Round</string>
     <string name="app_icon_square">Square</string>
     <string name="app_icon_material_you">Rounded</string>
+    <string name="labels_current">Current category only</string>
+    <string name="labels_current_sub">One name under the cross point, like the PS3</string>
+    <string name="labels_all">Every category</string>
+    <string name="labels_all_sub">A name under each icon on the bar</string>
     <string name="category_standard">Standard</string>
     <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
     <string name="category_custom">My categories</string>

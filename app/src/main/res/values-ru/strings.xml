@@ -32,6 +32,7 @@
     <!-- theme settings -->
     <string name="th_control">Режим управления</string>
     <string name="th_categories">Категории</string>
+    <string name="th_category_labels">Подписи категорий</string>
     <string name="th_color">Цвет фона</string>
     <string name="th_daynight">День / Ночь</string>
     <string name="th_wave_speed">Скорость волны</string>
@@ -95,6 +96,10 @@
     <string name="app_icon_round">Круглый</string>
     <string name="app_icon_square">Квадратный</string>
     <string name="app_icon_material_you">Скруглённый</string>
+    <string name="labels_current">Только текущая</string>
+    <string name="labels_current_sub">Одна подпись на точке креста, как на PS3</string>
+    <string name="labels_all">Под всеми</string>
+    <string name="labels_all_sub">Подпись под каждым значком полосы</string>
     <string name="category_standard">Стандартные</string>
     <string name="category_standard_sub">Колонки PS3, заполняются автоматически</string>
     <string name="category_custom">Свои категории</string>
