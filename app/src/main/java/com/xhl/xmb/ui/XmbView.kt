@@ -105,12 +105,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var selY = 0f
     private var sepGap = 0f
     private var categoryItemGap = 0f
+    private var categoryLabelSize = 0f
     private var textLeft = 0f
     private var insetTop = 0f
     private var insetRight = 0f
     private var textSizePreference = 100
     private var iconSizePreference = 100
-    private var appIconMode = 2
+    private var appIconMode = IconCache.MODE_SQUARE
     private var categoryVerticalOffset = 0
     private var itemHorizontalOffset = 0
     private var itemOffsetX = 0f
@@ -176,7 +177,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private val dst = RectF()
     private val clockPanelPath = Path()
-    private val iconClipPath = Path()
     private val submenuArrowPath = Path()
 
     // ------------------------------------------------------------ animation
@@ -397,7 +397,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     /** Applies the chosen presentation to installed application icons only. */
     fun setAppIconMode(mode: Int) {
-        appIconMode = mode.coerceIn(0, 3)
+        val next = mode.coerceIn(IconCache.MODE_WIDE, IconCache.MODE_ROUNDED)
+        if (next == appIconMode) return
+        appIconMode = next
+        // The style decides both what is rasterised and how wide a row is.
+        updateLayout()
         invalidate()
     }
 
@@ -462,9 +466,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         itemIconSel = 58f * scale * iconScale
         itemIconUn = 44f * scale * iconScale
         categoryItemGap = 22f * scale
-        selY = barY + catIconSel / 2f + itemIconSel / 2f + categoryItemGap
         sepGap = 20f * scale
-        textLeft = itemIconSel * 0.5f + 18f * scale
+        textLeft = itemIconSel * IconCache.aspect(appIconMode) * 0.5f + 18f * scale
         itemOffsetX = itemHorizontalOffset * scale
 
         ringPaint.strokeWidth = 2.5f * scale
@@ -475,7 +478,17 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         glyphCache?.clear()
         glyphCache = GlyphCache(context, (catIconSel * 1.1f).toInt().coerceAtLeast(24))
         iconCache?.shutdown()
-        iconCache = IconCache((itemIconSel * 1.35f).toInt().coerceAtLeast(24)) { invalidate() }
+        iconCache =
+            IconCache((itemIconSel * 1.35f).toInt().coerceAtLeast(24), appIconMode) { invalidate() }
+
+        // The label belongs to the category, so the column hangs below the
+        // text and not below the icon it sits under.
+        categoryLabelSize = 14f * scale
+        categoryLabelPaint.textSize = categoryLabelSize
+        val categoryIconHalf = catIconSel * (glyphCache?.overscan ?: 1f) / 2f
+        val categoryBottom =
+            barY + categoryIconHalf + categoryLabelSize + categoryLabelPaint.fontMetrics.descent
+        selY = categoryBottom + categoryItemGap + itemIconSel / 2f
 
         glowBitmap = buildGlow((itemIconSel * 2.8f).toInt().coerceAtLeast(16))
     }
@@ -610,7 +623,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             bitmapPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(bmp, null, dst, bitmapPaint)
             if (c == catIndex) {
-                categoryLabelPaint.textSize = 14f * scale * (0.85f + 0.15f * prox)
+                categoryLabelPaint.textSize = categoryLabelSize * (0.85f + 0.15f * prox)
                 categoryLabelPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
                 categoryLabelPaint.clearShadowLayer()
                 val saved = canvas.save()
@@ -824,29 +837,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val key = item.iconKey
         val loader = item.iconLoader
         if (key != null && loader != null) {
-            val bmp = iconCache?.get(key, loader)
+            val bmp = iconCache?.get(key, loader, item.bannerLoader)
             if (bmp != null) {
-                val width = if (appIconMode == 0) size * 1.5f else size
+                // The shape is already baked in, so the bitmap only has to keep
+                // the proportions it was rasterised with.
+                val width = size * bmp.width / bmp.height.toFloat()
                 dst.set(cx - width / 2f, cy - size / 2f, cx + width / 2f, cy + size / 2f)
                 bitmapPaint.alpha = a
-                val saved = canvas.save()
-                when (appIconMode) {
-                    1 -> {
-                        iconClipPath.reset()
-                        iconClipPath.addOval(dst, Path.Direction.CW)
-                        canvas.clipPath(iconClipPath)
-                    }
-                    3 -> {
-                        iconClipPath.reset()
-                        iconClipPath.addRoundRect(dst, size * 0.22f, size * 0.22f, Path.Direction.CW)
-                        canvas.clipPath(iconClipPath)
-                    }
-                }
                 canvas.drawBitmap(bmp, null, dst, bitmapPaint)
-                canvas.restoreToCount(saved)
             } else {
                 placeholderPaint.alpha = (a * 0.4f).toInt().coerceIn(0, 255)
-                dst.set(cx - size / 2.6f, cy - size / 2.6f, cx + size / 2.6f, cy + size / 2.6f)
+                val halfWidth = size / 2.6f * IconCache.aspect(appIconMode)
+                dst.set(cx - halfWidth, cy - size / 2.6f, cx + halfWidth, cy + size / 2.6f)
                 canvas.drawRoundRect(dst, size * 0.18f, size * 0.18f, placeholderPaint)
             }
             return
@@ -1103,11 +1105,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** The active column always settles on the cross point. */
     private fun selectedIconRect(): Rect {
         val half = itemIconSel / 2f
+        val halfWidth = half * IconCache.aspect(appIconMode)
         val x = crossX + targetDepth * catSpacing + itemOffsetX
         return Rect(
-            (x - half).toInt(),
+            (x - halfWidth).toInt(),
             (selY - half).toInt(),
-            (x + half).toInt(),
+            (x + halfWidth).toInt(),
             (selY + half).toInt()
         )
     }

@@ -69,6 +69,7 @@ class MenuBuilder(
         label = entry.label,
         iconKey = entry.key,
         iconLoader = entry.loadIcon,
+        bannerLoader = entry.loadBanner,
         action = XmbAction.Launch { source -> host.launchApp(entry, source) },
         packageName = entry.packageName
     )

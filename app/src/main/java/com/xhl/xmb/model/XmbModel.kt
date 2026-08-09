@@ -51,6 +51,8 @@ class XmbItem(
     val iconKey: String? = null,
     /** Loads the application icon lazily, off the main thread. */
     val iconLoader: (() -> Drawable?)? = null,
+    /** Loads the Android TV banner, used by the wide icon style. */
+    val bannerLoader: (() -> Drawable?)? = null,
     val action: XmbAction = XmbAction.None,
     /** Long press payload (used for app info / uninstall). */
     val packageName: String? = null
