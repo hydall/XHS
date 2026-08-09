@@ -39,6 +39,7 @@ uniform vec3 uColorEnd;
 uniform vec2 uDir;
 uniform float uTMin;
 uniform float uTSpan;
+uniform float uAlpha;
 
 float hash21(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -51,7 +52,9 @@ void main() {
     vec3 col = mix(uColorStart, uColorEnd, g);
     // one bit of dither, otherwise these very gentle gradients band on 8 bit panels
     col += (hash21(gl_FragCoord.xy) - 0.5) * (1.0 / 255.0);
-    oColor = vec4(col, 1.0);
+    // Opaque under the wave on its own; over the wallpaper this same quad is
+    // the dimming, drawn black and see-through so the wave stays above it.
+    oColor = vec4(col, uAlpha);
 }
 """
 
@@ -194,7 +197,11 @@ void main() {
     float d = dot(c, c);
     if (d > 1.0) discard;
     float sparkle = (1.0 - d) * (1.0 - d);
-    oColor = vec4(uTint * (vAlpha * uOpacity * sparkle), 1.0);
+    // Added, not laid over, so the alpha carries the same weight the colour
+    // does: written as one the sparkles would punch opaque discs into a frame
+    // that is only see-through where nothing was drawn.
+    float glow = vAlpha * uOpacity * sparkle;
+    oColor = vec4(uTint * glow, glow);
 }
 """
 }

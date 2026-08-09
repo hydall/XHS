@@ -58,6 +58,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         fun onSound(kind: Int)
         /** The clock in the corner was touched; the host opens the clock app. */
         fun onClockTapped(source: Rect)
+        /** Everything installed that answers to the typed text, best match first. */
+        fun onSearch(query: String): List<XmbItem>
+        /** The search took over the screen: the host brings the keyboard up. */
+        fun onSearchOpened()
+        /** The search is leaving: the host puts the keyboard away. */
+        fun onSearchClosed()
     }
 
     companion object {
@@ -113,6 +119,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private var initialised = false
 
+    /**
+     * Search over everything installed, opened by asking for Home once more
+     * while already home.
+     *
+     * It is a column like any other, so it is scrolled, tapped and long
+     * pressed the same way; only the bar above it is replaced by what is being
+     * typed. [searchOpenPos] carries the cross fade: the root menu leaves as
+     * the search arrives, and the search stays on screen while it folds away.
+     */
+    private var searchOpen = false
+    private var searchOpenPos = 0f
+    private var searchQuery = ""
+    private var searchItems: List<XmbItem> = emptyList()
+    private var searchIndex = 0
+    private var searchItemPos = 0f
+
     private val categoryTargets = ArrayList<HitTarget>()
     private val itemTargets = ArrayList<HitTarget>()
 
@@ -160,6 +182,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var textLeft = 0f
     private var insetTop = 0f
     private var insetRight = 0f
+    /** How much of the bottom the keyboard takes, so search results stay above it. */
+    private var insetBottom = 0f
     private var textSizePreference = 100
     private var iconSizePreference = 100
     private var appIconMode = IconCache.MODE_SQUARE
@@ -239,6 +263,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var marqueeStart = 0L
     private var marqueeRunning = false
     private var selectionGlowRunning = false
+    private var searchCaretRunning = false
     private var selectedItemSince = SystemClock.uptimeMillis()
 
     var showClock: Boolean = true
@@ -427,6 +452,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             catPos = catIndex.toFloat()
             initialised = cats.isNotEmpty()
         }
+        // An application appearing or leaving changes what the search found.
+        if (searchOpen) refreshSearchItems()
         resetSelectionTimer()
         invalidate()
     }
@@ -463,9 +490,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
-    fun setInsets(top: Float, right: Float) {
+    fun setInsets(top: Float, right: Float, bottom: Float) {
         insetTop = top
         insetRight = right
+        insetBottom = bottom
         invalidate()
     }
 
@@ -499,14 +527,77 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         rebuild()
     }
 
-    /** Collapses every open sub column, used when Home is pressed again. */
-    fun resetToRoot() {
+    /**
+     * Collapses every open sub column, used when Home is pressed again.
+     * Returns true when there actually was something to fold away, so the host
+     * can tell a Home press that came back from an app from one asking for
+     * more while the launcher is already the thing on screen.
+     */
+    fun resetToRoot(): Boolean {
+        val hadSlider = editingSlider != null
         stopEditingSlider()
         if (targetDepth != 0) {
             targetDepth = 0
             resetMarquee()
             invalidate()
+            return true
         }
+        return hadSlider
+    }
+
+    // --------------------------------------------------------------- search
+
+    val isSearchOpen: Boolean
+        get() = searchOpen
+
+    /** Takes the screen over with the search column, empty query first. */
+    fun openSearch() {
+        if (searchOpen) return
+        stopEditingSlider()
+        targetDepth = 0
+        searchOpen = true
+        searchQuery = ""
+        searchIndex = 0
+        searchItemPos = 0f
+        refreshSearchItems()
+        callbacks?.onSound(SOUND_ENTER)
+        callbacks?.onSearchOpened()
+        resetMarquee()
+        invalidate()
+    }
+
+    /**
+     * Leaves the search. What was found stays on screen while the column folds
+     * away, so it is the last thing to go rather than blinking out at once.
+     */
+    fun closeSearch(playSound: Boolean = true): Boolean {
+        if (!searchOpen) return false
+        searchOpen = false
+        if (playSound) callbacks?.onSound(SOUND_BACK)
+        callbacks?.onSearchClosed()
+        resetMarquee()
+        invalidate()
+        return true
+    }
+
+    /** The text typed so far; the host feeds it in from the keyboard. */
+    fun setSearchQuery(query: String) {
+        if (!searchOpen || query == searchQuery) return
+        searchQuery = query
+        searchIndex = 0
+        refreshSearchItems()
+        resetMarquee()
+        invalidate()
+    }
+
+    /** Opens whatever the column is pointing at, used by the keyboard's Go key. */
+    fun openSelected() {
+        activateSelected()
+    }
+
+    private fun refreshSearchItems() {
+        searchItems = callbacks?.onSearch(searchQuery).orEmpty()
+        searchIndex = searchIndex.coerceIn(0, max(0, searchItems.size - 1))
     }
 
     fun goBack(): Boolean {
@@ -515,6 +606,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             invalidate()
             return true
         }
+        if (searchOpen) return closeSearch()
         if (targetDepth <= 0) return false
         targetDepth--
         callbacks?.onSound(SOUND_BACK)
@@ -641,15 +733,30 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             levels.removeAt(levels.size - 1)
         }
 
+        val nextSearch = approach(searchOpenPos, if (searchOpen) 1f else 0f, step, 15f)
+        if (nextSearch != searchOpenPos) animating = true
+        searchOpenPos = nextSearch
+
+        val nextSearchItem = approach(searchItemPos, searchIndex.toFloat(), step, 16f)
+        if (nextSearchItem != searchItemPos) {
+            searchItemPos = nextSearchItem
+            animating = true
+        }
+
         marqueeRunning = false
         selectionGlowRunning = false
+        searchCaretRunning = false
         // The targets follow the animation, so they are collected while drawing.
         categoryTargets.clear()
         itemTargets.clear()
 
-        if (categories.isNotEmpty()) {
+        // The menu and the search share the screen for the length of one fold.
+        val searchFade = searchOpenPos
+        val menuFade = 1f - searchFade
+
+        if (categories.isNotEmpty() && menuFade > 0.004f) {
             val open = min(1f, depthPos)
-            val rootAlpha = 1f - 0.5f * open
+            val rootAlpha = (1f - 0.5f * open) * menuFade
 
             val first = max(0, floor(catPos).toInt() - 1)
             val last = min(categories.size - 1, ceil(catPos).toInt() + 1)
@@ -667,17 +774,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     columnX(c - catPos),
                     columnAlpha,
                     1f,
-                    targetDepth == 0 && c == catIndex,
+                    targetDepth == 0 && c == catIndex && !searchOpen,
                     if (c == catIndex) depthPos else 0f
                 )
             }
 
-            drawCategoryIcons(canvas)
+            drawCategoryIcons(canvas, menuFade)
 
             for (li in levels.indices) {
                 val level = li + 1
                 val d = depthPos - level
-                val alpha = if (d >= 0f) 1f - 0.5f * min(1f, d) else max(0f, 1f + d)
+                val alpha =
+                    (if (d >= 0f) 1f - 0.5f * min(1f, d) else max(0f, 1f + d)) * menuFade
                 if (alpha <= 0.004f) continue
                 val expand = if (d >= 0f) 1f else max(0f, 1f + d)
                 drawColumn(
@@ -687,7 +795,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     columnX(level.toFloat()),
                     alpha,
                     expand,
-                    level == targetDepth,
+                    level == targetDepth && !searchOpen,
                     (depthPos - level).coerceIn(0f, 1f)
                 )
                 if (depthPos >= level - 0.996f) {
@@ -696,15 +804,105 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
         }
 
+        if (searchFade > 0.004f) drawSearch(canvas, searchFade)
+
         if (showClock) drawClock(canvas) else clockBounds.setEmpty()
 
-        if (animating || marqueeRunning || selectionGlowRunning) postInvalidateOnAnimation()
+        if (animating || marqueeRunning || selectionGlowRunning || searchCaretRunning) {
+            postInvalidateOnAnimation()
+        }
     }
 
-    private fun drawCategoryIcons(canvas: Canvas) {
+    /**
+     * The search: what is being typed where the bar would be, and everything
+     * that answers to it in a column below, drawn by the same code that draws
+     * every other column.
+     */
+    private fun drawSearch(canvas: Canvas, fade: Float) {
+        drawSearchHeader(canvas, fade)
+        if (searchItems.isEmpty()) return
+        drawColumn(
+            canvas,
+            searchItems,
+            searchItemPos,
+            crossX,
+            fade,
+            fade,
+            searchOpen,
+            0f
+        )
+    }
+
+    private fun drawSearchHeader(canvas: Canvas, fade: Float) {
+        val cache = glyphCache ?: return
+        val x = crossX + itemOffsetX
+        val textScale = textSizePreference / 100f
+
+        if (!tapMode) drawGlow(canvas, x, barY, catIconSel * 2.4f, fade * 0.55f)
+        val bmp = cache.get(Glyphs.SEARCH)
+        val side = catIconSel * cache.overscan
+        dst.set(x - side / 2f, barY - side / 2f, x + side / 2f, barY + side / 2f)
+        bitmapPaint.alpha = (fade * 255f).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+
+        val left = x + textLeft
+        val right = width - 24f * scale - insetRight
+        if (right <= left) return
+
+        val typed = searchQuery.isNotEmpty()
+        labelPaint.textSize = 26f * scale * textScale
+        labelPaint.alpha = (fade * (if (typed) 1f else 0.55f) * 255f).toInt().coerceIn(0, 255)
+        applyLabelShadow(labelPaint)
+        val text = if (typed) searchQuery else context.getString(R.string.search_hint)
+
+        val saved = canvas.save()
+        canvas.clipRect(left, barY - itemSpacing, right, barY + itemSpacing)
+        // A long query keeps its end in view: it is the last letters that are
+        // being worked on, so the text slides left rather than being cut off.
+        val textWidth = labelPaint.measureText(text)
+        val shift = max(0f, textWidth - (right - left) + 14f * scale)
+        val baseline = barY + labelPaint.textSize * 0.34f
+        canvas.drawText(text, left - shift, baseline, labelPaint)
+
+        // The caret blinks on the spot the next letter lands on.
+        if (searchOpen) {
+            searchCaretRunning = true
+            val on = (SystemClock.uptimeMillis() % 1_060L) < 620L
+            if (on) {
+                val caretX = left - shift + textWidth + 4f * scale
+                sliderTrackPaint.strokeWidth = 2.5f * scale
+                sliderTrackPaint.alpha = (fade * 220f).toInt().coerceIn(0, 255)
+                canvas.drawLine(
+                    caretX,
+                    baseline - labelPaint.textSize * 0.86f,
+                    caretX,
+                    baseline + labelPaint.textSize * 0.2f,
+                    sliderTrackPaint
+                )
+            }
+        }
+
+        subPaint.textSize = 15f * scale * textScale
+        subPaint.alpha = (fade * 0.72f * 255f).toInt().coerceIn(0, 255)
+        applyLabelShadow(subPaint)
+        canvas.drawText(
+            context.getString(R.string.search_found, foundCount()),
+            left,
+            baseline + subPaint.textSize + 12f * scale,
+            subPaint
+        )
+        canvas.restoreToCount(saved)
+    }
+
+    /** The placeholder row is not a result, so it is not counted as one. */
+    private fun foundCount(): Int =
+        if (searchItems.size == 1 && searchItems[0].action == XmbAction.None) 0
+        else searchItems.size
+
+    private fun drawCategoryIcons(canvas: Canvas, fade: Float) {
         val cache = glyphCache ?: return
         val open = min(1f, depthPos)
-        val dim = 1f - 0.45f * open
+        val dim = (1f - 0.45f * open) * fade
         val first = max(0, floor(catPos).toInt() - 4)
         val last = min(categories.size - 1, ceil(catPos).toInt() + 5)
         for (c in first..last) {
@@ -1277,7 +1475,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun fadeBottom(y: Float): Float {
-        val edge = height - 46f * scale
+        val edge = height - insetBottom - 46f * scale
         if (y <= edge) return 1f
         return (1f - (y - edge) / (70f * scale)).coerceIn(0f, 1f)
     }
@@ -1303,9 +1501,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         return true
     }
 
-    private fun activeItems(): List<XmbItem> =
-        if (targetDepth == 0) categories.getOrNull(catIndex)?.items ?: emptyList()
-        else levels.getOrNull(targetDepth - 1)?.items ?: emptyList()
+    private fun activeItems(): List<XmbItem> = when {
+        searchOpen -> searchItems
+        targetDepth == 0 -> categories.getOrNull(catIndex)?.items ?: emptyList()
+        else -> levels.getOrNull(targetDepth - 1)?.items ?: emptyList()
+    }
 
     /** The first step is deliberate; sustained scrolling accelerates progressively. */
     private fun verticalSwipeStep(): Float {
@@ -1313,15 +1513,17 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         return itemSpacing * fraction
     }
 
-    private fun activeIndex(): Int =
-        if (targetDepth == 0) catItemIndex.getOrNull(catIndex) ?: 0
-        else levels.getOrNull(targetDepth - 1)?.index ?: 0
+    private fun activeIndex(): Int = when {
+        searchOpen -> searchIndex
+        targetDepth == 0 -> catItemIndex.getOrNull(catIndex) ?: 0
+        else -> levels.getOrNull(targetDepth - 1)?.index ?: 0
+    }
 
     private fun setActiveIndex(index: Int) {
-        if (targetDepth == 0) {
-            if (catIndex in catItemIndex.indices) catItemIndex[catIndex] = index
-        } else {
-            levels.getOrNull(targetDepth - 1)?.index = index
+        when {
+            searchOpen -> searchIndex = index
+            targetDepth == 0 -> if (catIndex in catItemIndex.indices) catItemIndex[catIndex] = index
+            else -> levels.getOrNull(targetDepth - 1)?.index = index
         }
     }
 
@@ -1340,6 +1542,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun moveHorizontal(delta: Int) {
+        // The search is the only thing on screen, so there is nowhere sideways
+        // to go: swiping back the way it came in is what leaves it.
+        if (searchOpen) {
+            if (delta < 0) closeSearch()
+            return
+        }
         if (targetDepth > 0) {
             if (delta < 0) {
                 goBack()
@@ -1416,6 +1624,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         itemTargets.firstOrNull { it.bounds.contains(x, y) }?.let {
             tapItem(it)
+            return
+        }
+        // The band left of the search column is the way back out of it, the
+        // same one an open sub column offers.
+        if (searchOpen && y > barY + catIconSel && x < crossX + itemOffsetX - itemIconSel) {
+            closeSearch()
             return
         }
         // Everything to the left of an open sub column still belongs to its

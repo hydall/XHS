@@ -14,12 +14,16 @@ class Prefs(context: Context) {
         get() = sp.getString(K_THEME, XmbThemes.AUTO) ?: XmbThemes.AUTO
         set(v) = sp.edit().putString(K_THEME, v).apply()
 
-    /** 0 = the XMB wave, 1 = the wallpaper Android itself shows. */
+    /**
+     * 0 = the XMB wave, 1 = the wallpaper Android itself shows, 2 = the wave
+     * drawn over that wallpaper.
+     */
     var backgroundMode: Int
         get() = sp.getInt(K_BACKGROUND_MODE, BACKGROUND_WAVE)
-            .coerceIn(BACKGROUND_WAVE, BACKGROUND_WALLPAPER)
-        set(v) = sp.edit()
-            .putInt(K_BACKGROUND_MODE, v.coerceIn(BACKGROUND_WAVE, BACKGROUND_WALLPAPER)).apply()
+            .coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        set(v) = sp.edit().putInt(
+            K_BACKGROUND_MODE, v.coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        ).apply()
 
     /** Percentage of black laid over the wallpaper. */
     var wallpaperDim: Int
@@ -228,6 +232,7 @@ class Prefs(context: Context) {
 
         const val BACKGROUND_WAVE = 0
         const val BACKGROUND_WALLPAPER = 1
+        const val BACKGROUND_WAVE_ON_WALLPAPER = 2
 
         const val CONTROL_SWIPE = 0
         const val CONTROL_TAP = 1

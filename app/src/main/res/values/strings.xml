@@ -109,6 +109,8 @@
     <string name="background_wave_sub">The animated PS3 wave</string>
     <string name="background_wallpaper">Android wallpaper</string>
     <string name="background_wallpaper_sub">The wallpaper the system shows</string>
+    <string name="background_wave_on_wallpaper">Wave over wallpaper</string>
+    <string name="background_wave_on_wallpaper_sub">The wave, with the wallpaper between its ribbons</string>
     <string name="percent">%1$d%%</string>
     <string name="category_standard">Standard</string>
     <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
@@ -156,6 +158,12 @@
     <string name="icon_lock">Lock</string>
     <string name="icon_power">Power</string>
     <string name="icon_search">Search</string>
+
+    <!-- search -->
+    <string name="search_hint">Search applications</string>
+    <string name="search_found">Found: %1$d</string>
+    <string name="search_empty">Nothing found</string>
+    <string name="search_empty_sub">No application is called “%1$s”</string>
 
     <!-- about -->
     <string name="about_model">Model</string>

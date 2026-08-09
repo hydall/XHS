@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Handler
@@ -98,6 +99,11 @@ class WallpaperView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Wiped down to nothing first, the way a SurfaceView clears the hole it
+        // shows through. Where the wallpaper is the background the launcher
+        // paints no background at all, and anything the frame is not painted
+        // over with is whatever the buffer held when it came back around.
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         val bitmap = snapshot
         if (bitmap != null && !bitmap.isRecycled) {
             destination.set(0, 0, width, height)
