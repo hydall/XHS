@@ -477,9 +477,20 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
+    /**
+     * Leaves a slider that was being dragged. The menu is read again on the way
+     * out, so a row that writes its value under its name shows the value the
+     * slider was actually left at.
+     */
+    private fun stopEditingSlider() {
+        if (editingSlider == null) return
+        editingSlider = null
+        rebuild()
+    }
+
     /** Collapses every open sub column, used when Home is pressed again. */
     fun resetToRoot() {
-        editingSlider = null
+        stopEditingSlider()
         if (targetDepth != 0) {
             targetDepth = 0
             resetMarquee()
@@ -489,7 +500,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     fun goBack(): Boolean {
         if (editingSlider != null) {
-            editingSlider = null
+            stopEditingSlider()
             invalidate()
             return true
         }
@@ -1211,7 +1222,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun moveVertical(delta: Int) {
-        editingSlider = null
+        stopEditingSlider()
         val items = activeItems()
         if (items.isEmpty()) return
         val current = activeIndex()
@@ -1319,7 +1330,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (index !in categories.indices) return
         val collapsing = targetDepth != 0
         if (!collapsing && index == catIndex) return
-        editingSlider = null
+        stopEditingSlider()
         // Reaching for the bar means leaving any open sub column behind.
         if (collapsing) targetDepth = 0
         val moved = index != catIndex
@@ -1331,8 +1342,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun tapItem(target: HitTarget) {
+        // Touching anything but the slider being dragged leaves it, and leaving
+        // it reads the menu again, so the row is looked up after that.
+        if (activeItems().getOrNull(target.index)?.action !== editingSlider) stopEditingSlider()
         val item = activeItems().getOrNull(target.index) ?: return
-        if (item.action !== editingSlider) editingSlider = null
         // A sub column grows out of its parent row, so that row does have to
         // travel to the cross point first. Everything else opens where it
         // stands: with tap control the column is scrolled by swiping it, not

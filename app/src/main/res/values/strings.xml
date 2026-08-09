@@ -33,6 +33,11 @@
     <string name="th_control">Control Mode</string>
     <string name="th_categories">Categories</string>
     <string name="th_category_labels">Category Labels</string>
+    <string name="th_background">Background</string>
+    <string name="th_wallpaper_dim">Dimming</string>
+    <string name="th_wallpaper_blur">Blur</string>
+    <string name="th_wallpaper_pick">Choose wallpaper</string>
+    <string name="th_wallpaper_pick_sub">Open the system wallpaper picker</string>
     <string name="th_color">Background Colour</string>
     <string name="th_daynight">Day / Night</string>
     <string name="th_wave_speed">Wave Speed</string>
@@ -100,6 +105,11 @@
     <string name="labels_current_sub">One name under the cross point, like the PS3</string>
     <string name="labels_all">Every category</string>
     <string name="labels_all_sub">A name under each icon on the bar</string>
+    <string name="background_wave">XMB wave</string>
+    <string name="background_wave_sub">The animated PS3 wave</string>
+    <string name="background_wallpaper">Android wallpaper</string>
+    <string name="background_wallpaper_sub">The wallpaper the system shows</string>
+    <string name="percent">%1$d%%</string>
     <string name="category_standard">Standard</string>
     <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
     <string name="category_custom">My categories</string>

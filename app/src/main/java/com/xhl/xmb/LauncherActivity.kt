@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -41,6 +42,7 @@ import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
 import com.xhl.xmb.theme.XmbThemes
 import com.xhl.xmb.ui.XmbView
+import com.xhl.xmb.wallpaper.WallpaperView
 import com.xhl.xmb.wave.WaveView
 import java.util.concurrent.Executors
 
@@ -50,6 +52,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private lateinit var repository: AppRepository
     private lateinit var menu: MenuBuilder
     private lateinit var wave: WaveView
+    private lateinit var wallpaper: WallpaperView
     private lateinit var xmb: XmbView
     private val sound = XmbSound(this)
 
@@ -57,6 +60,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private val main = Handler(Looper.getMainLooper())
 
     private var menuLoaded = false
+
+    /** Background mode, dimming and blur rolled into one, to spot a real change. */
+    private var backgroundState = -1
 
     private val reload = Runnable { loadMenu(false) }
 
@@ -95,9 +101,17 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         val root = FrameLayout(this)
         wave = WaveView(this)
+        wallpaper = WallpaperView(this)
         xmb = XmbView(this)
         root.addView(
             wave,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        root.addView(
+            wallpaper,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -158,7 +172,12 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         super.onResume()
         wave.onResume()
         applyTheme()
+        // Whether the platform is willing to blur can change while we are away
+        // (battery saver turns it off), so the background is laid out afresh.
+        backgroundState = -1
         applyDisplayPrefs()
+        // The wallpaper itself may well have been changed while we were away.
+        wallpaper.refresh()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
     }
@@ -172,6 +191,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
+        wallpaper.release()
         sound.release()
         io.shutdownNow()
     }
@@ -203,7 +223,73 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAccent(theme.accent(night))
     }
 
+    /**
+     * Puts the chosen background behind the cross: either the wave, or the
+     * wallpaper Android itself shows.
+     *
+     * The wallpaper is not drawn by the launcher. The window is made
+     * see-through and asks for the wallpaper behind it, so a live wallpaper
+     * keeps living and no permission is needed. Dimming is a scrim drawn by
+     * [WallpaperView]; blurring is done by the platform where it can
+     * (Android 12 and up), and by a snapshot in the view where it cannot.
+     */
+    private fun applyBackground() {
+        val mode = prefs.backgroundMode
+        val onWallpaper = mode == Prefs.BACKGROUND_WALLPAPER
+        val dim = if (onWallpaper) prefs.wallpaperDim else 0
+        val blur = if (onWallpaper) prefs.wallpaperBlur else 0
+
+        val state = (mode * 101 + blur) * 101 + dim
+        if (state == backgroundState) return
+        backgroundState = state
+
+        wave.visibility = if (onWallpaper) View.GONE else View.VISIBLE
+        wallpaper.visibility = if (onWallpaper) View.VISIBLE else View.GONE
+
+        if (onWallpaper) {
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window.setFormat(PixelFormat.TRANSLUCENT)
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setFormat(PixelFormat.OPAQUE)
+            window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        }
+
+        wallpaper.setDim(dim)
+        wallpaper.setBlur(blur, applyWindowBlur(blur))
+    }
+
+    /**
+     * Android 12 can blur whatever is behind the window, the wallpaper
+     * included, and a live wallpaper keeps moving under it. Returns true when
+     * the blur took, so the view knows it has nothing left to do itself.
+     */
+    private fun applyWindowBlur(percent: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val supported = try {
+            windowManager.isCrossWindowBlurEnabled
+        } catch (t: Throwable) {
+            false
+        }
+        val radius = if (supported) {
+            (percent / 100f * MAX_BLUR_DP * resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+        val attributes = window.attributes
+        if (radius > 0) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        }
+        attributes.blurBehindRadius = radius
+        window.attributes = attributes
+        return radius > 0
+    }
+
     private fun applyDisplayPrefs() {
+        applyBackground()
         wave.setWaveSpeed(prefs.waveSpeedFactor())
         wave.setWaveIntensity(prefs.waveAmountFactor())
         wave.setParticlesEnabled(prefs.particles)
@@ -464,6 +550,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     }
 
     private companion object {
+        /** Strongest wallpaper blur the window is asked for, in dp. */
+        const val MAX_BLUR_DP = 40f
+
         /** Tried in order when nothing answers the alarm intent. */
         val CLOCK_PACKAGES = listOf(
             "com.google.android.deskclock",

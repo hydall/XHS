@@ -159,7 +159,18 @@ class MenuBuilder(
 
     // ----------------------------------------------------------- XHS settings
 
-    private fun xhsItems(): List<XmbItem> = listOf(
+    /**
+     * The settings of the launcher itself. The wave has three settings of its
+     * own, and they are only listed while the wave is the background.
+     */
+    private fun xhsItems(): List<XmbItem> {
+        val items = ArrayList<XmbItem>(xhsHead())
+        if (prefs.backgroundMode == Prefs.BACKGROUND_WAVE) items.addAll(waveItems())
+        items.addAll(xhsTail())
+        return items
+    }
+
+    private fun xhsHead(): List<XmbItem> = listOf(
         XmbItem(
             id = "th_control",
             label = s(R.string.th_control),
@@ -180,6 +191,14 @@ class MenuBuilder(
             sub = s(categoryLabelsName(prefs.categoryLabels)),
             glyph = Glyphs.APPS,
             action = XmbAction.Submenu { categoryLabelItems() }
+        ),
+        XmbItem(
+            id = "th_background",
+            label = s(R.string.th_background),
+            sub = s(backgroundModeName(prefs.backgroundMode)),
+            glyph = if (prefs.backgroundMode == Prefs.BACKGROUND_WALLPAPER) Glyphs.PHOTO
+            else Glyphs.SPARKLE,
+            action = XmbAction.Submenu { backgroundItems() }
         ),
         XmbItem(
             id = "th_color",
@@ -203,7 +222,11 @@ class MenuBuilder(
                 prefs.dayNight = (prefs.dayNight + 1) % 3
                 host.onThemeChanged()
             }
-        ),
+        )
+    )
+
+    /** Only good for the wave, so only listed while the wave is the background. */
+    private fun waveItems(): List<XmbItem> = listOf(
         XmbItem(
             id = "th_speed",
             label = s(R.string.th_wave_speed),
@@ -238,7 +261,10 @@ class MenuBuilder(
         ),
         toggle("th_particles", R.string.th_particles, Glyphs.SPARKLE, prefs.particles) {
             prefs.particles = it
-        },
+        }
+    )
+
+    private fun xhsTail(): List<XmbItem> = listOf(
         toggle("th_sound", R.string.th_sound, Glyphs.SOUND, prefs.sounds) {
             prefs.sounds = it
         },
@@ -306,6 +332,72 @@ class MenuBuilder(
             )
         }
     }
+
+    // ------------------------------------------------------------ background
+
+    /**
+     * Which of the two backgrounds is drawn behind the cross. The wallpaper
+     * brings two adjustments of its own along, and they are only worth showing
+     * while the wallpaper is the one being used.
+     */
+    private fun backgroundItems(): List<XmbItem> {
+        val items = ArrayList<XmbItem>()
+        items.add(
+            backgroundModeItem(
+                Prefs.BACKGROUND_WAVE, R.string.background_wave, R.string.background_wave_sub,
+                Glyphs.SPARKLE
+            )
+        )
+        items.add(
+            backgroundModeItem(
+                Prefs.BACKGROUND_WALLPAPER, R.string.background_wallpaper,
+                R.string.background_wallpaper_sub, Glyphs.PHOTO
+            )
+        )
+        if (prefs.backgroundMode != Prefs.BACKGROUND_WALLPAPER) return items
+        items.add(
+            slider(
+                "bg_dim", R.string.th_wallpaper_dim, Glyphs.DISPLAY, 0, 90,
+                { prefs.wallpaperDim }, percent(prefs.wallpaperDim)
+            ) { prefs.wallpaperDim = it }
+        )
+        items.add(
+            slider(
+                "bg_blur", R.string.th_wallpaper_blur, Glyphs.PHOTO, 0, 100,
+                { prefs.wallpaperBlur }, percent(prefs.wallpaperBlur)
+            ) { prefs.wallpaperBlur = it }
+        )
+        items.add(
+            XmbItem(
+                id = "bg_pick",
+                label = s(R.string.th_wallpaper_pick),
+                sub = s(R.string.th_wallpaper_pick_sub),
+                glyph = Glyphs.PHOTO,
+                action = XmbAction.Launch { source ->
+                    host.launchIntent(Intent(Intent.ACTION_SET_WALLPAPER), source)
+                }
+            )
+        )
+        return items
+    }
+
+    private fun backgroundModeItem(mode: Int, labelRes: Int, subRes: Int, glyph: String): XmbItem =
+        XmbItem(
+            id = "background_$mode",
+            label = s(labelRes),
+            sub = if (prefs.backgroundMode == mode) s(R.string.value_selected) else s(subRes),
+            glyph = glyph,
+            action = XmbAction.Command {
+                prefs.backgroundMode = mode
+                host.onDisplayPrefsChanged()
+            }
+        )
+
+    private fun backgroundModeName(mode: Int): Int =
+        if (mode == Prefs.BACKGROUND_WALLPAPER) R.string.background_wallpaper
+        else R.string.background_wave
+
+    private fun percent(value: Int): String = context.getString(R.string.percent, value)
 
     private fun controlItems(): List<XmbItem> = listOf(
         controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
@@ -660,10 +752,12 @@ class MenuBuilder(
         minimum: Int,
         maximum: Int,
         value: () -> Int,
+        sub: String? = null,
         apply: (Int) -> Unit
     ): XmbItem = XmbItem(
         id = id,
         label = s(labelRes),
+        sub = sub,
         glyph = glyph,
         action = XmbAction.Slider(minimum, maximum, value) { newValue ->
             apply(newValue)
