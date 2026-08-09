@@ -47,6 +47,7 @@ import com.xhl.xmb.model.XmbAction
 import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
 import com.xhl.xmb.theme.XmbThemes
+import com.xhl.xmb.ui.Glyphs
 import com.xhl.xmb.ui.XmbView
 import com.xhl.xmb.wallpaper.WallpaperView
 import com.xhl.xmb.wave.WaveView
@@ -213,6 +214,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         // system does to it for the length of the Home animation, and closing
         // there would take the search away the moment it was asked for.
         xmb.closeSearch(false)
+        // Same for the panel: whatever was on offer there has been dealt with,
+        // and coming home to a menu the user left behind would be a surprise.
+        xmb.closePanel(false)
         try {
             unregisterReceiver(packageReceiver)
         } catch (t: Throwable) {
@@ -481,36 +485,57 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onSound(kind: Int) = sound.play(kind)
 
+    /**
+     * Holding a row down puts what can be done to it in the panel. The row that
+     * was held is what the panel is titled with, and the row that opens the
+     * application keeps the bounds it was held at, so it still zooms out of the
+     * icon the finger was on.
+     */
     override fun onLongPressItem(item: XmbItem, source: Rect) {
         val packageName = item.packageName ?: return
-        val labels = arrayOf(
-            getString(R.string.opt_open),
-            getString(R.string.opt_app_info),
-            getString(R.string.opt_uninstall)
-        )
-        sound.play(XmbSound.NOTICE)
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(item.label)
-            .setItems(labels) { _, which ->
-                when (which) {
-                    0 -> (item.action as? XmbAction.Launch)?.start(source)
-                    1 -> startSafely(
+        val launch = item.action as? XmbAction.Launch
+        val options = ArrayList<XmbItem>(3)
+        if (launch != null) {
+            options.add(
+                XmbItem(
+                    id = "opt_open",
+                    label = getString(R.string.opt_open),
+                    glyph = Glyphs.FORWARD,
+                    action = XmbAction.Launch { launch.start(source) }
+                )
+            )
+        }
+        options.add(
+            XmbItem(
+                id = "opt_info",
+                label = getString(R.string.opt_app_info),
+                sub = packageName,
+                glyph = Glyphs.INFO,
+                action = XmbAction.Launch {
+                    startSafely(
                         Intent(
                             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.parse("package:$packageName")
                         ),
                         null
                     )
-
-                    2 -> startSafely(
+                }
+            )
+        )
+        options.add(
+            XmbItem(
+                id = "opt_uninstall",
+                label = getString(R.string.opt_uninstall),
+                glyph = Glyphs.BACK,
+                action = XmbAction.Launch {
+                    startSafely(
                         Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")),
                         null
                     )
                 }
-            }
-            .setNegativeButton(R.string.opt_cancel, null)
-            .setOnDismissListener { sound.play(XmbSound.NOTICE_BACK) }
-            .show()
+            )
+        )
+        xmb.openPanel(item.label, options)
     }
 
     override fun onClockTapped(source: Rect) {

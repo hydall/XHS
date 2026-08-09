@@ -20,6 +20,17 @@ sealed class XmbAction {
     /** Immediate action (toggle, colour change...). The menu is rebuilt afterwards. */
     class Command(val perform: () -> Unit) : XmbAction()
 
+    /**
+     * A handful of values the row can be set to, shown in the panel rather
+     * than stepped through one activation at a time: the panel says what the
+     * choices are and which one is in use, instead of leaving the user to
+     * cycle round until the wanted one comes up.
+     *
+     * The rows it hands back are ordinary items, and one of them carries
+     * [XmbItem.current].
+     */
+    class Options(val provider: () -> List<XmbItem>) : XmbAction()
+
     /** A value adjusted directly by dragging horizontally on its selected row. */
     class Slider(
         val minimum: Int,

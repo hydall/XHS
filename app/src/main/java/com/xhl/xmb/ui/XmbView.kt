@@ -55,6 +55,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     interface Callbacks {
         /** Fresh root menu, used after a setting was toggled. */
         fun onRequestCategories(): List<XmbCategory>?
+        /**
+         * The row was held down. The host answers by putting whatever can be
+         * done to it in the panel, see [openPanel].
+         */
         fun onLongPressItem(item: XmbItem, source: Rect)
         fun onSound(kind: Int)
         /** The clock in the corner was touched; the host opens the clock app. */
@@ -75,6 +79,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         const val SOUND_BACK = 2
         const val SOUND_MOVE_DOWN = 3
         const val SOUND_LAUNCH = 4
+        const val SOUND_NOTICE = 5
+        const val SOUND_NOTICE_BACK = 6
 
         private const val AXIS_NONE = 0
         private const val AXIS_X = 1
@@ -185,6 +191,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         set(value) {
             if (field == value) return
             field = value
+            panel.tapMode = value
             categoryTargets.clear()
             itemTargets.clear()
             invalidate()
@@ -281,6 +288,23 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     } catch (t: Throwable) {
         null
     }
+
+    /**
+     * The option panel, drawn over everything else while it is up. It is fed
+     * either by holding a row down or by a row whose whole purpose is to be one
+     * of a handful of values, see [XmbAction.Options].
+     */
+    private val panel = XmbPanel(context, uiTypeface, object : XmbPanel.Host {
+        override fun onPanelSound(kind: Int) {
+            callbacks?.onSound(kind)
+        }
+
+        override fun onPanelHaptic() = haptic()
+
+        override fun onPanelInvalidate() = invalidate()
+
+        override fun onPanelPick(item: XmbItem, source: Rect) = pickFromPanel(item, source)
+    })
 
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -586,6 +610,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Tints the selection halo with the current theme colour. */
     fun setAccent(color: Int) {
         glowPaint.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+        panel.setAccent(color)
         invalidate()
     }
 
@@ -593,6 +618,66 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         insetTop = top
         insetRight = right
         insetBottom = bottom
+        syncPanel()
+        invalidate()
+    }
+
+    /**
+     * The panel is laid out from the same numbers the cross is, so it follows
+     * the text size, the insets and the shape of the screen without keeping a
+     * copy of any of them.
+     */
+    private fun syncPanel() {
+        panel.setMetrics(
+            width,
+            height,
+            scale,
+            textSizePreference / 100f,
+            insetTop,
+            insetRight,
+            insetBottom
+        )
+        panel.setGlyphCache(glyphCache)
+    }
+
+    // ---------------------------------------------------------------- panel
+
+    val isPanelOpen: Boolean
+        get() = panel.isOpen
+
+    /** Takes the panel away without asking, used when the launcher is left. */
+    fun closePanel(playSound: Boolean = true): Boolean = panel.close(playSound)
+
+    /**
+     * Puts [entries] in the panel under [title]. Every entry is an ordinary
+     * row: a [XmbAction.Command] changes something and the menu is read again
+     * behind the panel, a [XmbAction.Launch] opens something and the panel goes
+     * with it. Anything else simply dismisses the panel.
+     */
+    fun openPanel(title: String, entries: List<XmbItem>) {
+        if (entries.isEmpty()) return
+        stopGlide()
+        stopEditingSlider()
+        panel.open(title, entries)
+        invalidate()
+    }
+
+    private fun pickFromPanel(item: XmbItem, source: Rect) {
+        when (val action = item.action) {
+            is XmbAction.Command -> {
+                callbacks?.onSound(SOUND_ENTER)
+                panel.close(playSound = false)
+                action.perform()
+                rebuild()
+            }
+
+            is XmbAction.Launch -> {
+                panel.close(playSound = false)
+                action.start(source)
+            }
+
+            else -> panel.close()
+        }
         invalidate()
     }
 
@@ -648,6 +733,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     fun resetToRoot(): Boolean {
         stopGlide()
+        // The panel is the innermost thing on screen, so it is the first to go.
+        if (panel.close()) return true
         val hadSlider = editingSlider != null
         stopEditingSlider()
         if (targetDepth != 0) {
@@ -717,6 +804,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     fun goBack(): Boolean {
+        if (panel.close()) return true
         if (editingSlider != null) {
             stopEditingSlider()
             invalidate()
@@ -732,6 +820,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     fun handleKey(keyCode: Int): Boolean {
+        // Whatever is behind the panel stays where it is while the panel is up.
+        if (panel.isOpen) return panel.handleKey(keyCode)
         // A key is a deliberate move and takes the column off whatever coast it
         // was on, rather than being added to it.
         stopGlide()
@@ -809,6 +899,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         selY = categoryBottom + categoryItemGap + itemIconSel / 2f
 
         glowBitmap = buildGlow((itemIconSel * 2.8f).toInt().coerceAtLeast(16))
+
+        syncPanel()
     }
 
     private fun buildGlow(size: Int): Bitmap {
@@ -981,6 +1073,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (showClock) drawClock(canvas) else clockBounds.setEmpty()
 
         if (indexFade > 0.004f) drawIndexBar(canvas, indexFade) else indexBounds.setEmpty()
+
+        // The panel is over everything, the clock and the strip included: while
+        // it is up it is the only thing being talked to.
+        val panelMoving = panel.animate(step)
+        val panelDrawing = panel.draw(canvas)
+        if (panelMoving || panelDrawing) animating = true
 
         if (animating || marqueeRunning || selectionGlowRunning || searchCaretRunning ||
             indexFadeRunning
@@ -1853,6 +1951,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     // ---------------------------------------------------------------- input
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // An open panel is the whole screen as far as touch goes, its way out
+        // included: the tap that dismisses it is spent on the dismissing.
+        if (panel.blocksInput) {
+            panel.handleTouch(event)
+            return true
+        }
         // The alphabet strip is touched, not swiped over: it takes the whole
         // gesture so that running a finger down it jumps rather than scrolls.
         if (handleIndexBarTouch(event)) return true
@@ -2125,7 +2229,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 goBack()
             } else {
                 val item = activeItems().getOrNull(activeIndex()) ?: return
-                if (item.action is XmbAction.Submenu) activate(item, selectedIconRect())
+                // Both of these open something to the right of where they
+                // stand, so both answer to being pushed that way.
+                if (item.action is XmbAction.Submenu || item.action is XmbAction.Options) {
+                    activate(item, selectedIconRect())
+                }
             }
             return
         }
@@ -2270,6 +2378,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 callbacks?.onSound(SOUND_ENTER)
                 action.perform()
                 rebuild()
+            }
+
+            is XmbAction.Options -> {
+                openPanel(item.label, action.provider())
             }
 
             is XmbAction.Slider -> {
