@@ -395,6 +395,7 @@ class MenuBuilder(
                     theme.subRes != 0 -> s(theme.subRes)
                     else -> null
                 },
+                current = selected,
                 swatch = theme.swatch(night),
                 action = XmbAction.Command {
                     prefs.themeId = theme.id
@@ -468,6 +469,7 @@ class MenuBuilder(
             id = "background_$mode",
             label = s(labelRes),
             sub = if (prefs.backgroundMode == mode) s(R.string.value_selected) else s(subRes),
+            current = prefs.backgroundMode == mode,
             glyph = glyph,
             action = XmbAction.Command {
                 prefs.backgroundMode = mode
@@ -492,6 +494,7 @@ class MenuBuilder(
         id = "control_$mode",
         label = s(labelRes),
         sub = if (prefs.controlMode == mode) s(R.string.value_selected) else s(subRes),
+        current = prefs.controlMode == mode,
         glyph = glyph,
         action = XmbAction.Command {
             prefs.controlMode = mode
@@ -512,6 +515,7 @@ class MenuBuilder(
         id = "category_labels_$mode",
         label = s(labelRes),
         sub = if (prefs.categoryLabels == mode) s(R.string.value_selected) else s(subRes),
+        current = prefs.categoryLabels == mode,
         glyph = Glyphs.APPS,
         action = XmbAction.Command {
             prefs.categoryLabels = mode
@@ -567,6 +571,7 @@ class MenuBuilder(
             id = "category_mode_$mode",
             label = s(labelRes),
             sub = if (prefs.categoryMode == mode) s(R.string.value_selected) else s(subRes),
+            current = prefs.categoryMode == mode,
             glyph = glyph,
             action = XmbAction.Command {
                 prefs.categoryMode = mode
@@ -726,6 +731,7 @@ class MenuBuilder(
                 id = "cc_glyph_" + id + "_" + glyph,
                 label = s(glyphName(glyph)),
                 sub = if (category.glyph == glyph) s(R.string.value_selected) else null,
+                current = category.glyph == glyph,
                 glyph = glyph,
                 action = XmbAction.Command {
                     prefs.setCustomCategoryGlyph(id, glyph)
@@ -769,6 +775,7 @@ class MenuBuilder(
         id = "app_icon_$mode",
         label = s(labelRes),
         sub = if (prefs.appIconMode == mode) s(R.string.value_selected) else null,
+        current = prefs.appIconMode == mode,
         glyph = Glyphs.APPS,
         action = XmbAction.Command {
             prefs.appIconMode = mode

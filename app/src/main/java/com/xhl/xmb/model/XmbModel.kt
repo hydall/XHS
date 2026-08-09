@@ -43,6 +43,12 @@ class XmbItem(
     val id: String,
     val label: String,
     val sub: String? = null,
+    /**
+     * The row holding the value the setting is set to right now. A column that
+     * has one opens on it instead of on its first row, the way the console
+     * puts the cursor on the option that is already in use.
+     */
+    val current: Boolean = false,
     /** Key of a built in vector glyph, see [com.xhl.xmb.ui.Glyphs]. */
     val glyph: String? = null,
     /** Solid colour disc, used by the theme colour picker. */
