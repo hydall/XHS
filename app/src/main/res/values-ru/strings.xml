@@ -159,6 +159,12 @@
     <string name="icon_power">Питание</string>
     <string name="icon_search">Поиск</string>
 
+    <!-- search -->
+    <string name="search_hint">Поиск приложений</string>
+    <string name="search_found">Найдено: %1$d</string>
+    <string name="search_empty">Ничего не найдено</string>
+    <string name="search_empty_sub">Нет приложения с названием «%1$s»</string>
+
     <!-- about -->
     <string name="about_model">Модель</string>
     <string name="about_android">Версия Android</string>

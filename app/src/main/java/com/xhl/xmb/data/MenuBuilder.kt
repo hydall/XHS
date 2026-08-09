@@ -11,6 +11,8 @@ import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
 import com.xhl.xmb.theme.XmbThemes
 import com.xhl.xmb.ui.Glyphs
+import java.text.Collator
+import java.util.Locale
 
 /**
  * Builds the XMB tree: the columns of the horizontal bar in the order the PS3
@@ -105,6 +107,63 @@ class MenuBuilder(
         val byPackage = apps.groupBy { it.packageName }
         return category.packages.flatMap { byPackage[it].orEmpty() }
     }
+
+    // --------------------------------------------------------------- search
+
+    /**
+     * Everything installed that answers to [query], best match first.
+     *
+     * A name that starts with what was typed comes before one that only has a
+     * word starting with it, which comes before a name that merely contains it;
+     * the package name is searched last, so typing "vending" still finds the
+     * Play Store. An empty query is simply the whole list, so the search opens
+     * on something rather than on nothing.
+     */
+    fun searchItems(query: String): List<XmbItem> {
+        val needle = query.trim().lowercase(Locale.getDefault())
+        if (needle.isEmpty()) return allApps()
+        val collator = Collator.getInstance()
+        val found = apps
+            .mapNotNull { entry -> rank(entry, needle)?.let { entry to it } }
+            .sortedWith(
+                Comparator<Pair<AppRepository.Entry, Int>> { a, b ->
+                    if (a.second != b.second) a.second - b.second
+                    else collator.compare(a.first.label, b.first.label)
+                }
+            )
+            .map { appItem(it.first) }
+        return found.ifEmpty { listOf(notFoundItem(query)) }
+    }
+
+    /** Lower is a better match; null when the entry does not match at all. */
+    private fun rank(entry: AppRepository.Entry, needle: String): Int? {
+        val label = entry.label.lowercase(Locale.getDefault())
+        return when {
+            label.startsWith(needle) -> 0
+            startsAWord(label, needle) -> 1
+            label.contains(needle) -> 2
+            entry.packageName.lowercase(Locale.getDefault()).contains(needle) -> 3
+            else -> null
+        }
+    }
+
+    /** True when the text starts one of the words of the name ("play" in "Google Play"). */
+    private fun startsAWord(label: String, needle: String): Boolean {
+        var at = label.indexOf(needle)
+        while (at > 0) {
+            val before = label[at - 1]
+            if (!before.isLetterOrDigit()) return true
+            at = label.indexOf(needle, at + 1)
+        }
+        return false
+    }
+
+    private fun notFoundItem(query: String): XmbItem = XmbItem(
+        id = "search_empty",
+        label = s(R.string.search_empty),
+        sub = context.getString(R.string.search_empty_sub, query),
+        glyph = Glyphs.SEARCH
+    )
 
     private fun appItem(entry: AppRepository.Entry): XmbItem = XmbItem(
         id = entry.key,

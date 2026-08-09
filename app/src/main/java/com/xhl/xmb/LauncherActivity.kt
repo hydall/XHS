@@ -21,10 +21,15 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -54,6 +59,12 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private lateinit var wave: WaveView
     private lateinit var wallpaper: WallpaperView
     private lateinit var xmb: XmbView
+    /**
+     * Invisible field that owns the keyboard while the search is open. The
+     * search itself is drawn by [XmbView]; this only exists because the letters
+     * have to arrive from an input method, and one needs something to type in.
+     */
+    private lateinit var searchInput: EditText
     private val sound = XmbSound(this)
 
     private val io = Executors.newSingleThreadExecutor()
@@ -64,7 +75,11 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     /** Background mode, dimming and blur rolled into one, to spot a real change. */
     private var backgroundState = -1
 
-    /** True between [onResume] and [onPause], so the wave is only run then. */
+    /**
+     * True between [onResume] and [onPause], so the wave is only run then —
+     * and so a Home arriving now is known to have been asked for while the
+     * launcher was already the thing on screen.
+     */
     private var resumed = false
 
     private val reload = Runnable { loadMenu(false) }
@@ -135,6 +150,8 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        searchInput = buildSearchInput()
+        root.addView(searchInput, FrameLayout.LayoutParams(1, 1))
         setContentView(root)
 
         xmb.callbacks = this
@@ -144,7 +161,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            xmb.setInsets(bars.top.toFloat(), bars.right.toFloat())
+            // The keyboard is only ever up during a search; the column is kept
+            // above it instead of being drawn behind it.
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            xmb.setInsets(bars.top.toFloat(), bars.right.toFloat(), ime.bottom.toFloat())
             insets
         }
 
@@ -198,6 +218,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         super.onPause()
         resumed = false
         wave.onPause()
+        // Whatever was searched for has been opened (or something else has):
+        // coming back home starts from the bar again, keyboard away.
+        xmb.closeSearch(false)
         main.removeCallbacks(clockTick)
     }
 
@@ -209,10 +232,28 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         io.shutdownNow()
     }
 
+    /**
+     * Home, whether it is the button or the gesture.
+     *
+     * Coming back from an application it does what it always did: every open
+     * column folds back to the bar. Asking for Home while the launcher is
+     * already what is on screen, and the bar is already all there is, means
+     * something else is wanted — so the search over everything installed opens.
+     * Asking once more closes it again.
+     *
+     * Telling the two apart is the same test AOSP's own launcher makes: the
+     * launcher has to be the thing running and holding the focus, and the
+     * intent must not be the one the system sends when it fetches the launcher
+     * back from behind an application.
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // pressing Home while already home folds every open column back
-        xmb.resetToRoot()
+        val broughtToFront =
+            intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0
+        val alreadyHome = resumed && hasWindowFocus() && !broughtToFront
+        if (xmb.closeSearch()) return
+        val folded = xmb.resetToRoot()
+        if (!folded && alreadyHome) xmb.openSearch()
     }
 
     @Suppress("DEPRECATION")
@@ -421,6 +462,73 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onClockTapped(source: Rect) {
         launchIntent(clockIntent(), source)
     }
+
+    override fun onSearch(query: String): List<XmbItem> = menu.searchItems(query)
+
+    override fun onSearchOpened() {
+        searchInput.isFocusable = true
+        searchInput.isFocusableInTouchMode = true
+        searchInput.setText("")
+        searchInput.requestFocus()
+        // The window is left where it is: the column keeps itself above the
+        // keyboard by the insets, so nothing has to be panned out of the way.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        main.post {
+            if (xmb.isSearchOpen) {
+                inputMethodManager()?.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
+    override fun onSearchClosed() {
+        inputMethodManager()?.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        searchInput.setText("")
+        searchInput.clearFocus()
+        // Nothing else on screen is focusable, so the field is taken out of the
+        // way entirely: it must not catch the focus while the bar is back.
+        searchInput.isFocusableInTouchMode = false
+        searchInput.isFocusable = false
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+        xmb.requestFocus()
+    }
+
+    /**
+     * The field the letters actually arrive in. It is one pixel wide and fully
+     * transparent: what the user sees of the query is painted by [XmbView].
+     */
+    private fun buildSearchInput(): EditText {
+        val input = EditText(this)
+        input.setSingleLine()
+        input.background = null
+        input.alpha = 0f
+        input.isCursorVisible = false
+        input.setTextColor(Color.TRANSPARENT)
+        input.setPadding(0, 0, 0, 0)
+        input.isFocusable = false
+        input.isFocusableInTouchMode = false
+        input.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            InputType.TYPE_TEXT_VARIATION_FILTER
+        input.imeOptions = EditorInfo.IME_ACTION_SEARCH or
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                xmb.setSearchQuery(s?.toString().orEmpty())
+            }
+        })
+        // The keyboard's own Go key opens whatever the column is pointing at.
+        input.setOnEditorActionListener { _, _, _ ->
+            xmb.openSelected()
+            true
+        }
+        return input
+    }
+
+    private fun inputMethodManager(): InputMethodManager? =
+        getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
 
     /**
      * The clock application, found the way the platform describes it: whoever

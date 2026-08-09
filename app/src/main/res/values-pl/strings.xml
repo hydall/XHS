@@ -131,6 +131,10 @@
     <string name="icon_lock">Kłódka</string>
     <string name="icon_power">Zasilanie</string>
     <string name="icon_search">Szukaj</string>
+    <string name="search_hint">Szukaj aplikacji</string>
+    <string name="search_found">Znaleziono: %1$d</string>
+    <string name="search_empty">Nic nie znaleziono</string>
+    <string name="search_empty_sub">Brak aplikacji o nazwie „%1$s”</string>
     <string name="about_model">Model</string>
     <string name="about_android">Wersja Androida</string>
     <string name="about_version">Wersja XHS</string>
