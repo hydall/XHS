@@ -62,6 +62,9 @@
     <string name="color_silver">Серебристый</string>
     <string name="color_magenta">Пурпурный</string>
     <string name="color_brown">Коричневый</string>
+    <string name="color_custom">Свой цвет (RGB)</string>
+    <string name="color_custom_sub">Смешать градиент из своего цвета</string>
+    <string name="color_custom_use">Использовать этот цвет</string>
 
     <!-- values -->
     <string name="value_selected">Выбрано</string>

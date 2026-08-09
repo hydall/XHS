@@ -119,6 +119,19 @@ PS3 — каждый со своими двумя цветами и углом, 
 Цвет и «День / Ночь» — это и есть градиент волны, поэтому они стоят в меню только
 пока он рисуется, то есть в оригинальном фоне с PS3; с обоями настраивать нечего.
 
+**Свой цвет (RGB).** Последним пунктом в списке цветов — свой градиент, смешанный из
+одного цвета. Внутри три ползунка, красный, зелёный и синий, по 0–255; кружок у
+строки показывает свой канал, а верхняя строка — сам цвет и его `#RRGGBB`. Плоской
+заливкой это не становится: из выбранного цвета выводится такой же градиент, как у
+пресетов PS3, — днём от тёмной его версии к нему самому, ночью тот же тон, уведённый
+почти в чёрный, углы взяты у августовского синего. Тон волны, ореол выделения и
+кружок в меню считаются из этих четырёх цветов ровно так же, как для готового
+градиента (`theme/XmbTheme.kt`). Ползунок сразу и выбирает смешанный цвет: волна
+меняется под пальцем, так что подтверждать нечего, а кружок берёт цвет заново каждый
+кадр (`XmbItem.swatchOf`) — зафиксированный при сборке меню он бы отставал от того,
+что уже видно на фоне. Сам цвет хранится отдельно от выбора темы, поэтому уйти к
+пресету и вернуться можно, ничего не потеряв.
+
 Значения градиентов взяты из разбора `.dds`-файлов PS3, сделанного проектом
 [linkev/PlayStation-3-XMB](https://github.com/linkev/PlayStation-3-XMB) (MIT).
 
@@ -322,7 +335,8 @@ app/src/main/java/com/xhl/xmb/
 PSP XrossMediaBar: the crossing horizontal/vertical bars with hand-drawn vector XMB
 icons and continuous distance-driven animation, the animated wave background ported from the
 reverse engineered PS3 spline pipeline, with a full colour picker (including the PS3 "colour of the month"
-mode). The background comes in three flavours: that wave, the ordinary Android
+mode and an RGB one that mixes a gradient of the same shape out of a colour of your
+own). The background comes in three flavours: that wave, the ordinary Android
 wallpaper — drawn by the system behind a see-through window, so live wallpapers stay
 alive, with dimming and blur laid over it — or the wave over that wallpaper, giving up
 its gradient and keeping its ribbons, with the wallpaper showing between them. Then there is gesture navigation —

@@ -321,7 +321,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     // ------------------------------------------------------------- settings
 
     private fun applyTheme() {
-        val theme = XmbThemes.resolve(prefs.themeId)
+        val theme = XmbThemes.resolve(prefs.themeId, prefs.customColor)
         val night = XmbThemes.isNight(prefs.dayNight)
         wave.applyTheme(theme, night)
         xmb.setAccent(theme.accent(night))

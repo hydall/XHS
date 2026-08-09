@@ -15,6 +15,15 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(K_THEME, v).apply()
 
     /**
+     * The colour mixed in the RGB picker, with the alpha it is stored with left
+     * alone. It is kept whether or not the mixed gradient is the one in use, so
+     * going off to a preset and back does not lose it.
+     */
+    var customColor: Int
+        get() = sp.getInt(K_CUSTOM_COLOR, XmbThemes.DEFAULT_CUSTOM)
+        set(v) = sp.edit().putInt(K_CUSTOM_COLOR, v).apply()
+
+    /**
      * 0 = the XMB wave, 1 = the wallpaper Android itself shows, 2 = the wave
      * drawn over that wallpaper.
      */
@@ -221,6 +230,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val K_THEME = "theme"
+        const val K_CUSTOM_COLOR = "custom_color"
         const val K_BACKGROUND_MODE = "background_mode"
         const val K_WALLPAPER_DIM = "wallpaper_dim"
         const val K_WALLPAPER_BLUR = "wallpaper_blur"

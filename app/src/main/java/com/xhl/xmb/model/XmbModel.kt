@@ -53,6 +53,12 @@ class XmbItem(
     val glyph: String? = null,
     /** Solid colour disc, used by the theme colour picker. */
     val swatch: Int? = null,
+    /**
+     * A disc whose colour is read again on every frame, for the rows of the RGB
+     * picker: they are dragged, and the colour they stand for changes under the
+     * finger, which a [swatch] fixed when the menu was built could not show.
+     */
+    val swatchOf: (() -> Int)? = null,
     /** Cache key of an application icon. */
     val iconKey: String? = null,
     /** Loads the application icon lazily, off the main thread. */
