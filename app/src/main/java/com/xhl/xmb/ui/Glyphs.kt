@@ -52,6 +52,8 @@ object Glyphs {
     const val TOGGLE_ON = "toggle_on"
     const val TOGGLE_OFF = "toggle_off"
     const val SCREEN_FULL = "screen_full"
+    const val SWIPE = "swipe"
+    const val TOUCH = "touch"
 
     /**
      * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
@@ -376,6 +378,41 @@ object Glyphs {
                 p.lineTo(36f, 50f)
                 p.lineTo(62f, 76f)
                 c.drawPath(p, stroke)
+            }
+
+            SWIPE -> {
+                stroke.strokeWidth = 7f
+                val shafts = Path()
+                shafts.moveTo(50f, 26f)
+                shafts.lineTo(50f, 74f)
+                shafts.moveTo(26f, 50f)
+                shafts.lineTo(74f, 50f)
+                c.drawPath(shafts, stroke)
+
+                val head = Path()
+                head.moveTo(50f, 8f)
+                head.lineTo(61f, 26f)
+                head.lineTo(39f, 26f)
+                head.close()
+                val heads = Path()
+                val m = Matrix()
+                for (i in 0 until 4) {
+                    m.setRotate(i * 90f, 50f, 50f)
+                    val h = Path(head)
+                    h.transform(m)
+                    heads.addPath(h)
+                }
+                c.drawPath(heads, fill)
+            }
+
+            TOUCH -> {
+                stroke.strokeWidth = 7f
+                c.drawCircle(50f, 50f, 13f, fill)
+                // two pairs of ripples, open at the sides, like a tap indicator
+                c.drawArc(RectF(24f, 24f, 76f, 76f), -55f, 110f, false, stroke)
+                c.drawArc(RectF(24f, 24f, 76f, 76f), 125f, 110f, false, stroke)
+                c.drawArc(RectF(8f, 8f, 92f, 92f), -45f, 90f, false, stroke)
+                c.drawArc(RectF(8f, 8f, 92f, 92f), 135f, 90f, false, stroke)
             }
 
             TOGGLE_ON, TOGGLE_OFF -> {

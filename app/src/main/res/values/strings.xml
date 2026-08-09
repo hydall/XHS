@@ -38,6 +38,7 @@
     <string name="st_about">System Information</string>
 
     <!-- theme settings -->
+    <string name="th_control">Control Mode</string>
     <string name="th_color">Background Colour</string>
     <string name="th_daynight">Day / Night</string>
     <string name="th_wave_speed">Wave Speed</string>
@@ -93,6 +94,10 @@
     <string name="position_left">Left</string>
     <string name="position_right">Right</string>
     <string name="drag_to_set">Drag to set</string>
+    <string name="control_swipe">Swipes</string>
+    <string name="control_swipe_sub">Swipe to move the cursor, tap to open</string>
+    <string name="control_tap">Taps</string>
+    <string name="control_tap_sub">Tap a category or an item to open it</string>
     <string name="app_icon_tv">Wide</string>
     <string name="app_icon_round">Round</string>
     <string name="app_icon_square">Square</string>

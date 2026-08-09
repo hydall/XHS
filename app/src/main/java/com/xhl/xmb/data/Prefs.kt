@@ -63,6 +63,11 @@ class Prefs(context: Context) {
         get() = scaledPreference(K_ICON_SIZE)
         set(v) = sp.edit().putInt(K_ICON_SIZE, v.coerceIn(70, 140)).apply()
 
+    /** 0 = swipe the cursor around, 1 = pick categories and items by tapping them. */
+    var controlMode: Int
+        get() = sp.getInt(K_CONTROL_MODE, CONTROL_SWIPE).coerceIn(CONTROL_SWIPE, CONTROL_TAP)
+        set(v) = sp.edit().putInt(K_CONTROL_MODE, v.coerceIn(CONTROL_SWIPE, CONTROL_TAP)).apply()
+
     /** 0 = wide, 1 = round, 2 = square, 3 = rounded. */
     var appIconMode: Int
         get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
@@ -119,9 +124,13 @@ class Prefs(context: Context) {
         const val K_ORIGINAL_CLOCK_STYLE = "original_clock_style"
         const val K_TEXT_SIZE = "text_size"
         const val K_ICON_SIZE = "icon_size"
+        const val K_CONTROL_MODE = "control_mode"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
         const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
+
+        const val CONTROL_SWIPE = 0
+        const val CONTROL_TAP = 1
 
         const val APP_ICON_TV = 0
         const val APP_ICON_ROUND = 1

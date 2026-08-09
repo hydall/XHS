@@ -38,6 +38,7 @@
     <string name="st_about">Информация о системе</string>
 
     <!-- theme settings -->
+    <string name="th_control">Режим управления</string>
     <string name="th_color">Цвет фона</string>
     <string name="th_daynight">День / Ночь</string>
     <string name="th_wave_speed">Скорость волны</string>
@@ -93,6 +94,10 @@
     <string name="position_left">Влево</string>
     <string name="position_right">Вправо</string>
     <string name="drag_to_set">Проведите, чтобы настроить</string>
+    <string name="control_swipe">Свайпы</string>
+    <string name="control_swipe_sub">Свайп двигает курсор, тап открывает</string>
+    <string name="control_tap">Тапы</string>
+    <string name="control_tap_sub">Категория и элемент открываются тапом</string>
     <string name="app_icon_tv">Широкий</string>
     <string name="app_icon_round">Круглый</string>
     <string name="app_icon_square">Квадратный</string>

@@ -135,6 +135,13 @@ class MenuBuilder(
 
     private fun xhsItems(): List<XmbItem> = listOf(
         XmbItem(
+            id = "th_control",
+            label = s(R.string.th_control),
+            sub = s(controlModeName(prefs.controlMode)),
+            glyph = if (prefs.controlMode == Prefs.CONTROL_TAP) Glyphs.TOUCH else Glyphs.SWIPE,
+            action = XmbAction.Submenu { controlItems() }
+        ),
+        XmbItem(
             id = "th_color",
             label = s(R.string.th_color),
             sub = s(XmbThemes.byId(prefs.themeId).nameRes),
@@ -259,6 +266,25 @@ class MenuBuilder(
             )
         }
     }
+
+    private fun controlItems(): List<XmbItem> = listOf(
+        controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
+        controlItem(Prefs.CONTROL_TAP, R.string.control_tap, R.string.control_tap_sub, Glyphs.TOUCH)
+    )
+
+    private fun controlItem(mode: Int, labelRes: Int, subRes: Int, glyph: String): XmbItem = XmbItem(
+        id = "control_$mode",
+        label = s(labelRes),
+        sub = if (prefs.controlMode == mode) s(R.string.value_selected) else s(subRes),
+        glyph = glyph,
+        action = XmbAction.Command {
+            prefs.controlMode = mode
+            host.onDisplayPrefsChanged()
+        }
+    )
+
+    private fun controlModeName(mode: Int): Int =
+        if (mode == Prefs.CONTROL_TAP) R.string.control_tap else R.string.control_swipe
 
     private fun appIconItems(): List<XmbItem> = listOf(
         appIconItem(Prefs.APP_ICON_TV, R.string.app_icon_tv),

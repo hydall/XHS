@@ -30,6 +30,7 @@
     <string name="st_language">Ustawienia języka</string>
     <string name="st_system">Ustawienia systemu</string>
     <string name="st_about">Informacje o systemie</string>
+    <string name="th_control">Tryb sterowania</string>
     <string name="th_color">Kolor tła</string>
     <string name="th_daynight">Dzień / Noc</string>
     <string name="th_wave_speed">Szybkość fali</string>
@@ -81,6 +82,10 @@
     <string name="position_left">W lewo</string>
     <string name="position_right">W prawo</string>
     <string name="drag_to_set">Przeciągnij, aby ustawić</string>
+    <string name="control_swipe">Gesty</string>
+    <string name="control_swipe_sub">Gest przesuwa kursor, dotknięcie otwiera</string>
+    <string name="control_tap">Dotknięcia</string>
+    <string name="control_tap_sub">Dotknij kategorii lub pozycji, aby otworzyć</string>
     <string name="app_icon_tv">Szeroki</string>
     <string name="app_icon_round">Okrągła</string>
     <string name="app_icon_square">Kwadratowa</string>

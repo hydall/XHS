@@ -68,7 +68,12 @@ PS3 — каждый со своими двумя цветами и углом, 
 Значения градиентов взяты из разбора `.dds`-файлов PS3, сделанного проектом
 [linkev/PlayStation-3-XMB](https://github.com/linkev/PlayStation-3-XMB) (MIT).
 
-### Управление жестами
+### Управление
+
+Есть два режима: **Свайпы** (как на консоли, по умолчанию) и **Тапы**.
+Переключается в Настройки → Настройки XHS → Режим управления.
+
+**Свайпы**
 
 | Жест | Действие |
 |---|---|
@@ -78,8 +83,26 @@ PS3 — каждый со своими двумя цветами и углом, 
 | Долгое нажатие | Открыть · Информация о приложении · Удалить |
 
 Ось жеста фиксируется после первого движения за порог `scaledTouchSlop`, поэтому
-диагональные свайпы не «дёргают» интерфейс. Дополнительно поддерживаются
-D-pad/клавиатура/геймпад (стрелки, Enter/A, Back/B) — удобно для эмулятора и Android TV.
+диагональные свайпы не «дёргают» интерфейс.
+
+**Тапы**
+
+| Жест | Действие |
+|---|---|
+| Тап по значку категории | Выбирает категорию (и сворачивает открытые подменю) |
+| Тап по пункту | Сразу запускает приложение или открывает подменю — целиться в точку креста не нужно |
+| Тап левее открытого подменю | Возвращает на уровень назад |
+| Долгое нажатие по пункту | Открыть · Информация о приложении · Удалить для того пункта, на котором палец |
+| Свайпы | Работают как обычно — ими удобно листать длинный столбец |
+
+Раз тапнуть можно по любому элементу, выделять один из них незачем: в этом режиме
+пропадает увеличение значка под курсором и белый ореол вокруг него, все значки —
+одного размера, а подписи вместо пульсирующего свечения получают обычную тень,
+чтобы читаться поверх волны. Столбец при этом всё равно подтягивает выбранный
+пункт к точке креста, а зум запуска растёт из того значка, которого коснулись.
+
+Дополнительно поддерживаются D-pad/клавиатура/геймпад (стрелки, Enter/A, Back/B) —
+удобно для эмулятора и Android TV, в обоих режимах.
 
 ## Сборка
 
@@ -121,4 +144,6 @@ PSP XrossMediaBar: the crossing horizontal/vertical bars with hand-drawn vector 
 icons and continuous distance-driven animation, the animated wave background ported from the
 reverse engineered PS3 spline pipeline, with a full colour picker (including the PS3 "colour of the month"
 mode), and gesture navigation — vertical swipes move through the current column,
-horizontal swipes change columns, tap launches the selected item.
+horizontal swipes change columns, tap launches the selected item. A second control
+mode drops the cursor altogether: categories and items are picked by tapping them
+directly, so nothing grows or glows and every label just gets a drop shadow.

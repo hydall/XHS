@@ -207,6 +207,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         wave.setParticlesEnabled(prefs.particles)
         xmb.showClock = prefs.showClock
         xmb.originalClockStyle = prefs.originalClockStyle
+        xmb.tapMode = prefs.controlMode == Prefs.CONTROL_TAP
         xmb.setLayoutPreferences(
             prefs.textSize,
             prefs.iconSize,

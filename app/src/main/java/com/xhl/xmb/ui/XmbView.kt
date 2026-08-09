@@ -79,6 +79,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         var pos = 0f
     }
 
+    /**
+     * A rectangle that can be tapped, rebuilt on every frame while the tap
+     * control mode is on. [iconX] / [iconY] point at the icon the target was
+     * built around, so a launch can zoom out of the row that was touched.
+     */
+    private class HitTarget(
+        val bounds: RectF,
+        val index: Int,
+        val iconX: Float = 0f,
+        val iconY: Float = 0f
+    )
+
     private var categories: List<XmbCategory> = emptyList()
     private var catIndex = 0
     private var catPos = 0f
@@ -90,6 +102,27 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var depthPos = 0f
 
     private var initialised = false
+
+    private val categoryTargets = ArrayList<HitTarget>()
+    private val itemTargets = ArrayList<HitTarget>()
+
+    /**
+     * Tap control mode.
+     *
+     * The cursor is no longer the only way in: a category is chosen by tapping
+     * its icon and an item is opened by tapping its row. Because every row is a
+     * target of its own, nothing is singled out any more — icons keep one size,
+     * the selection halo is gone, and the labels are made readable against the
+     * wave by a plain drop shadow instead.
+     */
+    var tapMode: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            categoryTargets.clear()
+            itemTargets.clear()
+            invalidate()
+        }
 
     // --------------------------------------------------------------- layout
 
@@ -301,14 +334,21 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             return false
         }
 
-        // A tap anywhere on the screen opens whatever sits on the cross point;
-        // the cursor is moved with swipes, never by aiming at a row.
+        // With swipe control a tap anywhere on the screen opens whatever sits on
+        // the cross point; the cursor is moved with swipes, never by aiming at a
+        // row. With tap control the tap goes to what is under the finger.
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            activateSelected()
+            if (tapMode) tapAt(e.x, e.y) else activateSelected()
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
+            if (tapMode) {
+                val target = itemTargets.firstOrNull { it.bounds.contains(e.x, e.y) } ?: return
+                val item = activeItems().getOrNull(target.index) ?: return
+                callbacks?.onLongPressItem(item, iconRect(target.iconX, target.iconY))
+                return
+            }
             val item = activeItems().getOrNull(activeIndex()) ?: return
             callbacks?.onLongPressItem(item, selectedIconRect())
         }
@@ -549,6 +589,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         marqueeRunning = false
         selectionGlowRunning = false
+        // The targets follow the animation, so they are collected while drawing.
+        categoryTargets.clear()
+        itemTargets.clear()
 
         if (categories.isNotEmpty()) {
             val rootAlpha = 1f - 0.5f * min(1f, depthPos)
@@ -562,6 +605,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     canvas,
                     categories[c].items,
                     catItemPos[c],
+                    catItemIndex[c],
                     crossX + (c - catPos) * catSpacing,
                     prox * rootAlpha,
                     1f,
@@ -582,6 +626,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     canvas,
                     levels[li].items,
                     levels[li].pos,
+                    levels[li].index,
                     crossX + level * catSpacing,
                     alpha,
                     expand,
@@ -611,10 +656,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val x = crossX + (c - catPos) * catSpacing + submenuShift + itemOffsetX
             if (x < -catSpacing || x > width + catSpacing) continue
             val prox = max(0f, 1f - abs(c - catPos))
-            val size = catIconUn + (catIconSel - catIconUn) * prox
-            val alpha = (0.5f + 0.5f * prox) * dim
+            // Tap control gives every category the same weight: no growing, no
+            // halo, and a label under each one so it can be aimed at.
+            val emphasis = if (tapMode) 1f else prox
+            val size = catIconUn + (catIconSel - catIconUn) * emphasis
+            val alpha = (0.5f + 0.5f * emphasis) * dim
 
-            if (prox > 0.01f) {
+            if (!tapMode && prox > 0.01f) {
                 drawGlow(canvas, x, barY, catIconSel * 2.4f, alpha * prox * 0.55f)
             }
             val bmp = cache.get(categories[c].glyph)
@@ -622,10 +670,27 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             dst.set(x - side / 2f, barY - side / 2f, x + side / 2f, barY + side / 2f)
             bitmapPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(bmp, null, dst, bitmapPaint)
-            if (c == catIndex) {
-                categoryLabelPaint.textSize = categoryLabelSize * (0.85f + 0.15f * prox)
+            if (tapMode) {
+                categoryTargets.add(
+                    HitTarget(
+                        RectF(
+                            x - catSpacing / 2f,
+                            barY - side / 2f - 6f * scale,
+                            x + catSpacing / 2f,
+                            barY + side / 2f + categoryLabelSize + 6f * scale
+                        ),
+                        c
+                    )
+                )
+            }
+            if (tapMode || c == catIndex) {
+                categoryLabelPaint.textSize = categoryLabelSize * (0.85f + 0.15f * emphasis)
                 categoryLabelPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
-                categoryLabelPaint.clearShadowLayer()
+                if (tapMode) {
+                    applyLabelShadow(categoryLabelPaint)
+                } else {
+                    categoryLabelPaint.clearShadowLayer()
+                }
                 val saved = canvas.save()
                 canvas.clipRect(x - catSpacing / 2f, barY, x + catSpacing / 2f, height.toFloat())
                 canvas.drawText(
@@ -643,6 +708,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         canvas: Canvas,
         items: List<XmbItem>,
         pos: Float,
+        index: Int,
         x: Float,
         alpha: Float,
         expand: Float,
@@ -664,24 +730,32 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val upperNeighborRawY = selY - itemSpacing - sepGap * expand
         val upperNeighborY = barY - catIconSel / 2f - itemIconUn / 2f - categoryItemGap
         val upperRowShift = (upperNeighborRawY - upperNeighborY).coerceAtLeast(0f)
-        val idleFade = if (active) {
+        // Rows that can be tapped must not fade away under the finger.
+        val idleFade = if (active && !tapMode) {
             ((SystemClock.uptimeMillis() - selectedItemSince - 5_000L) / 400f).coerceIn(0f, 1f)
         } else {
             0f
         }
-
-        for (i in minI..maxI) {
-            val d = i - pos
+        // Centre of the row sitting [d] slots away from the cross point. Rows
+        // above the category bar are offset by one slot; the offset is spread
+        // over the preceding movement so labels and icons never jump when a row
+        // crosses the bar.
+        fun rowCenter(d: Float): Float {
             val rawY = selY + d * spacing + sepGap * d.coerceIn(-1f, 1f) * expand
-            val sel = max(0f, 1f - abs(d))
-            val iconSize = itemIconUn + (itemIconSel - itemIconUn) * sel
-            // Rows above the category bar are offset by one slot. Spread that
-            // offset over the preceding movement so labels and icons never jump
-            // when a row crosses the category bar.
             val transition = ((categoryRowBottom + spacing - rawY) / spacing)
                 .coerceIn(0f, 1f)
             val easedTransition = transition * transition * (3f - 2f * transition)
-            val y = rawY - upperRowShift * easedTransition
+            return rawY - upperRowShift * easedTransition
+        }
+
+        for (i in minI..maxI) {
+            val d = i - pos
+            val sel = max(0f, 1f - abs(d))
+            // In tap mode nothing is singled out, so every row is drawn the way
+            // the selected one would be.
+            val emphasis = if (tapMode) 1f else sel
+            val iconSize = itemIconUn + (itemIconSel - itemIconUn) * emphasis
+            val y = rowCenter(d)
             val rowAlpha = alpha * fadeTop(y) * fadeBottom(y)
             val textAlpha = rowAlpha * if (sel > 0.97f) 1f else 1f - idleFade
             if (rowAlpha <= 0.004f) continue
@@ -690,19 +764,42 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
             // The selected parent anchors its submenu. The other rows move aside
             // so that the parent-to-child relationship remains visually clear.
-            val isParent = submenuOpen > 0f && i == pos.toInt() &&
+            // It has to be the selected row rather than the one the column
+            // happens to be passing over: a tap can open a submenu several rows
+            // away, and the column is still travelling towards it.
+            val isParent = submenuOpen > 0f && i == index &&
                 item.action is XmbAction.Submenu
             val rowX = itemX + if (isParent) 0f else catSpacing * submenuOpen
             val rowClipRight = if (active) width - 24f * scale else rowX + catSpacing - 14f * scale
 
-            if (sel > 0.02f) {
+            if (!tapMode && sel > 0.02f) {
                 drawGlow(canvas, rowX, y, itemIconSel * 2.6f, rowAlpha * sel * 0.5f)
             }
-            drawItemIcon(canvas, item, rowX, y, iconSize, rowAlpha * (0.75f + 0.25f * sel))
+            drawItemIcon(canvas, item, rowX, y, iconSize, rowAlpha * (0.75f + 0.25f * emphasis))
 
             val labelX = rowX + textLeft
             if (labelX < rowClipRight && textAlpha > 0.004f) {
-                drawItemText(canvas, item, labelX, y, rowClipRight, sel, textAlpha, active)
+                drawItemText(canvas, item, labelX, y, rowClipRight, sel, emphasis, textAlpha, active)
+            }
+
+            // Only the column the user is actually in accepts taps; the columns
+            // behind an open submenu are just context. A row owns the band that
+            // reaches halfway to each of its neighbours, so the bar has no dead
+            // stripes between the rows.
+            if (tapMode && active && rowAlpha > 0.3f) {
+                itemTargets.add(
+                    HitTarget(
+                        RectF(
+                            rowX - itemIconSel * 0.9f,
+                            rowCenter(d - 0.5f),
+                            rowClipRight,
+                            rowCenter(d + 0.5f)
+                        ),
+                        i,
+                        rowX,
+                        y
+                    )
+                )
             }
         }
     }
@@ -730,18 +827,23 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         centerY: Float,
         clipRight: Float,
         sel: Float,
+        emphasis: Float,
         alpha: Float,
         active: Boolean
     ) {
         val slider = item.action as? XmbAction.Slider
         val editing = slider != null && slider === editingSlider
         val sub = if (editing) context.getString(R.string.drag_to_set) else item.sub
-        val hasSub = sub != null && sel > 0.4f
+        val hasSub = sub != null && emphasis > 0.4f
         val textScale = textSizePreference / 100f
-        labelPaint.textSize = (20f + 6f * sel) * scale * textScale
-        labelPaint.alpha = (alpha * (0.55f + 0.45f * sel) * 255f).toInt().coerceIn(0, 255)
-        labelPaint.clearShadowLayer()
-        if (active && sel > 0.97f) {
+        labelPaint.textSize = (20f + 6f * emphasis) * scale * textScale
+        labelPaint.alpha = (alpha * (0.55f + 0.45f * emphasis) * 255f).toInt().coerceIn(0, 255)
+        if (tapMode) {
+            applyLabelShadow(labelPaint)
+        } else {
+            labelPaint.clearShadowLayer()
+        }
+        if (!tapMode && active && sel > 0.97f) {
             // Complete 1.33-second cycle: 80% glow, 20% glow, then 80% again.
             val phase = (SystemClock.uptimeMillis() % 1_333L) / 1_333f
             val glowAlpha = 0.5f + 0.3f * cos(phase * (Math.PI * 2.0).toFloat())
@@ -779,8 +881,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         if (hasSub) {
             subPaint.textSize = 15f * scale * textScale
-            subPaint.alpha = (alpha * sel * 0.72f * 255f).toInt().coerceIn(0, 255)
-            subPaint.clearShadowLayer()
+            subPaint.alpha = (alpha * emphasis * 0.72f * 255f).toInt().coerceIn(0, 255)
+            if (tapMode) {
+                applyLabelShadow(subPaint)
+            } else {
+                subPaint.clearShadowLayer()
+            }
             canvas.drawText(
                 sub ?: "",
                 labelX,
@@ -788,7 +894,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 subPaint
             )
             slider?.takeIf { editing }?.let {
-                drawSlider(canvas, it, labelX, centerY, clipRight, alpha * sel)
+                drawSlider(canvas, it, labelX, centerY, clipRight, alpha * emphasis)
             }
         }
         canvas.restoreToCount(saved)
@@ -860,6 +966,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         dst.set(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
         bitmapPaint.alpha = a
         canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+    }
+
+    /**
+     * What replaces the selection halo in tap mode: a soft drop shadow that
+     * keeps every label readable over the wave without singling any row out.
+     */
+    private fun applyLabelShadow(paint: Paint) {
+        paint.setShadowLayer(6f * scale, 0f, 2.5f * scale, 0xB3000000.toInt())
     }
 
     private fun drawGlow(canvas: Canvas, cx: Float, cy: Float, size: Float, alpha: Float) {
@@ -1103,16 +1217,70 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     /** The active column always settles on the cross point. */
-    private fun selectedIconRect(): Rect {
+    private fun selectedIconRect(): Rect =
+        iconRect(crossX + targetDepth * catSpacing + itemOffsetX, selY)
+
+    /** Bounds of a selected size icon centred on the given point. */
+    private fun iconRect(cx: Float, cy: Float): Rect {
         val half = itemIconSel / 2f
         val halfWidth = half * IconCache.aspect(appIconMode)
-        val x = crossX + targetDepth * catSpacing + itemOffsetX
         return Rect(
-            (x - halfWidth).toInt(),
-            (selY - half).toInt(),
-            (x + halfWidth).toInt(),
-            (selY + half).toInt()
+            (cx - halfWidth).toInt(),
+            (cy - half).toInt(),
+            (cx + halfWidth).toInt(),
+            (cy + half).toInt()
         )
+    }
+
+    // ------------------------------------------------------------- tap mode
+
+    /** Routes a tap to the category icon or the row it landed on. */
+    private fun tapAt(x: Float, y: Float) {
+        categoryTargets.firstOrNull { it.bounds.contains(x, y) }?.let {
+            tapCategory(it.index)
+            return
+        }
+        itemTargets.firstOrNull { it.bounds.contains(x, y) }?.let {
+            tapItem(it)
+            return
+        }
+        // Everything to the left of an open sub column still belongs to its
+        // parent, so touching it steps back out, exactly like the right swipe.
+        if (targetDepth > 0 &&
+            y > barY + catIconSel &&
+            x < crossX + targetDepth * catSpacing + itemOffsetX - itemIconSel
+        ) {
+            goBack()
+            return
+        }
+        // A tap on the empty part of the wave is not a request to open anything.
+    }
+
+    private fun tapCategory(index: Int) {
+        if (index !in categories.indices) return
+        val collapsing = targetDepth != 0
+        if (!collapsing && index == catIndex) return
+        editingSlider = null
+        // Reaching for the bar means leaving any open sub column behind.
+        if (collapsing) targetDepth = 0
+        val moved = index != catIndex
+        catIndex = index
+        callbacks?.onSound(if (moved) SOUND_MOVE else SOUND_BACK)
+        haptic()
+        resetMarquee()
+        invalidate()
+    }
+
+    private fun tapItem(target: HitTarget) {
+        val item = activeItems().getOrNull(target.index) ?: return
+        if (target.index != activeIndex()) {
+            editingSlider = null
+            setActiveIndex(target.index)
+            haptic()
+        }
+        // The column slides the row up to the cross point, but the launch
+        // animation grows out of where it was actually touched.
+        activate(item, iconRect(target.iconX, target.iconY))
     }
 
     private fun activate(item: XmbItem, source: Rect) {
