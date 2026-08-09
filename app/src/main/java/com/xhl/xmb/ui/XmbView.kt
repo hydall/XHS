@@ -394,6 +394,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             distanceX: Float,
             distanceY: Float
         ): Boolean {
+            var travelX = distanceX
+            var travelY = distanceY
             if (axis == AXIS_NONE) {
                 val start = e1 ?: return true
                 val dx = abs(e2.x - start.x)
@@ -401,16 +403,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 if (max(dx, dy) < touchSlop) return true
                 axis = if (dx > dy) AXIS_X else AXIS_Y
                 beginDrag()
+                // The first report covers everything since the finger went down,
+                // the slop it had to cross included. That part only bought the
+                // gesture its name; it is not travel the bar makes, and counted
+                // in it would have the column twitch the moment it is noticed.
+                travelX = pastSlop(travelX)
+                travelY = pastSlop(travelY)
             }
             if (axis == AXIS_X) {
                 if (editingSlider != null) {
                     setSliderFromX(e2.x)
                     return true
                 }
-                accX += distanceX
+                accX += travelX
                 if (dragging) dragBar() else stepBar()
             } else {
-                accY += distanceY
+                accY += travelY
                 if (dragging) dragColumn()
             }
             return true
@@ -1778,6 +1786,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             invalidate()
         }
         return true
+    }
+
+    /** What is left of a movement once the touch slop is taken out of it. */
+    private fun pastSlop(distance: Float): Float {
+        val slop = touchSlop.toFloat()
+        return when {
+            distance > slop -> distance - slop
+            distance < -slop -> distance + slop
+            else -> 0f
+        }
     }
 
     /**
