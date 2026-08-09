@@ -64,6 +64,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     /** Background mode, dimming and blur rolled into one, to spot a real change. */
     private var backgroundState = -1
 
+    /** True between [onResume] and [onPause], so the wave is only run then. */
+    private var resumed = false
+
     private val reload = Runnable { loadMenu(false) }
 
     private val clockTick = object : Runnable {
@@ -91,6 +94,14 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         sound.enabled = prefs.sounds
 
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        // The window is asked for its alpha channel once and for good, before
+        // it is ever handed to the window manager. Whether the frame is wiped
+        // before it is drawn into is settled the moment the window is attached
+        // and from this very format: a window that only turns see-through
+        // later on keeps drawing over whatever the buffer it was handed
+        // happens to still hold, which is the last thing anything drew into
+        // it. Wherever the launcher then draws nothing, that rubbish shows.
+        window.setFormat(PixelFormat.TRANSLUCENT)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val attributes = window.attributes
@@ -170,10 +181,11 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onResume() {
         super.onResume()
-        wave.onResume()
+        resumed = true
         applyTheme()
         // Whether the platform is willing to blur can change while we are away
         // (battery saver turns it off), so the background is laid out afresh.
+        // This is also what starts the wave back up, if it is the background.
         backgroundState = -1
         applyDisplayPrefs()
         // The wallpaper itself may well have been changed while we were away.
@@ -184,6 +196,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         wave.onPause()
         main.removeCallbacks(clockTick)
     }
@@ -245,14 +258,19 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         wave.visibility = if (onWallpaper) View.GONE else View.VISIBLE
         wallpaper.visibility = if (onWallpaper) View.VISIBLE else View.GONE
+        // A wave nobody can see is a wave nobody has to compute.
+        if (onWallpaper) wave.onPause() else if (resumed) wave.onResume()
 
         if (onWallpaper) {
+            // Nothing of ours goes behind the cross: the window carries no
+            // background of its own, and asks for the wallpaper below it.
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window.setFormat(PixelFormat.TRANSLUCENT)
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         } else {
+            // The wave covers the window, and black is what shows until it
+            // does. The window keeps its alpha channel either way — it is the
+            // background drawn here, not the format, that makes it opaque.
             window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setFormat(PixelFormat.OPAQUE)
             window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         }
 
@@ -306,10 +324,17 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAppIconMode(prefs.appIconMode)
         sound.enabled = prefs.sounds
 
-        requestedOrientation = if (prefs.forceLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // Android 8.0, and only that one, throws rather than shrugs when an
+        // activity that may show the wallpaper — which this one now may — asks
+        // for an orientation. There the launcher turns with the device.
+        try {
+            requestedOrientation = if (prefs.forceLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        } catch (t: IllegalStateException) {
+            // "Only fullscreen opaque activities can request orientation"
         }
 
         val controller: WindowInsetsControllerCompat =
