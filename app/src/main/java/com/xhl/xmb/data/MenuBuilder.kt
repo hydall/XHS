@@ -284,59 +284,71 @@ class MenuBuilder(
         XmbItem(
             id = "th_daynight",
             label = s(R.string.th_daynight),
-            sub = s(
-                when (prefs.dayNight) {
-                    1 -> R.string.daynight_day
-                    2 -> R.string.daynight_night
-                    else -> R.string.daynight_auto
-                }
-            ),
+            sub = s(dayNightName(prefs.dayNight)),
             glyph = Glyphs.POWER,
-            action = XmbAction.Command {
-                prefs.dayNight = (prefs.dayNight + 1) % 3
-                host.onThemeChanged()
+            action = XmbAction.Options {
+                (0..2).map { mode ->
+                    optionItem("daynight_$mode", dayNightName(mode), prefs.dayNight == mode) {
+                        prefs.dayNight = mode
+                        host.onThemeChanged()
+                    }
+                }
             }
         )
     )
+
+    private fun dayNightName(mode: Int): Int = when (mode) {
+        1 -> R.string.daynight_day
+        2 -> R.string.daynight_night
+        else -> R.string.daynight_auto
+    }
 
     /** Only good for the wave, so only listed while the wave is the background. */
     private fun waveItems(): List<XmbItem> = listOf(
         XmbItem(
             id = "th_speed",
             label = s(R.string.th_wave_speed),
-            sub = s(
-                when (prefs.waveSpeed) {
-                    0 -> R.string.speed_slow
-                    2 -> R.string.speed_fast
-                    else -> R.string.speed_normal
-                }
-            ),
+            sub = s(waveSpeedName(prefs.waveSpeed)),
             glyph = Glyphs.SPEED,
-            action = XmbAction.Command {
-                prefs.waveSpeed = (prefs.waveSpeed + 1) % 3
-                host.onDisplayPrefsChanged()
+            action = XmbAction.Options {
+                (0..2).map { mode ->
+                    optionItem("speed_$mode", waveSpeedName(mode), prefs.waveSpeed == mode) {
+                        prefs.waveSpeed = mode
+                        host.onDisplayPrefsChanged()
+                    }
+                }
             }
         ),
         XmbItem(
             id = "th_amount",
             label = s(R.string.th_wave_amount),
-            sub = s(
-                when (prefs.waveAmount) {
-                    0 -> R.string.amount_low
-                    2 -> R.string.amount_high
-                    else -> R.string.amount_normal
-                }
-            ),
+            sub = s(waveAmountName(prefs.waveAmount)),
             glyph = Glyphs.SPARKLE,
-            action = XmbAction.Command {
-                prefs.waveAmount = (prefs.waveAmount + 1) % 3
-                host.onDisplayPrefsChanged()
+            action = XmbAction.Options {
+                (0..2).map { mode ->
+                    optionItem("amount_$mode", waveAmountName(mode), prefs.waveAmount == mode) {
+                        prefs.waveAmount = mode
+                        host.onDisplayPrefsChanged()
+                    }
+                }
             }
         ),
         toggle("th_particles", R.string.th_particles, Glyphs.SPARKLE, prefs.particles) {
             prefs.particles = it
         }
     )
+
+    private fun waveSpeedName(mode: Int): Int = when (mode) {
+        0 -> R.string.speed_slow
+        2 -> R.string.speed_fast
+        else -> R.string.speed_normal
+    }
+
+    private fun waveAmountName(mode: Int): Int = when (mode) {
+        0 -> R.string.amount_low
+        2 -> R.string.amount_high
+        else -> R.string.amount_normal
+    }
 
     private fun xhsTail(): List<XmbItem> = listOf(
         toggle("th_sound", R.string.th_sound, Glyphs.SOUND, prefs.sounds) {
@@ -819,6 +831,11 @@ class MenuBuilder(
         action = XmbAction.Launch { source -> host.launchIntent(Intent(action), source) }
     )
 
+    /**
+     * A setting with two states. Both of them are offered in the panel rather
+     * than flipped on the spot: the row says what it is set to, and the panel
+     * says what it could be set to instead.
+     */
     private fun toggle(
         id: String,
         labelRes: Int,
@@ -830,10 +847,36 @@ class MenuBuilder(
         label = s(labelRes),
         sub = s(if (value) R.string.value_on else R.string.value_off),
         glyph = glyph,
-        action = XmbAction.Command {
-            apply(!value)
-            host.onDisplayPrefsChanged()
+        action = XmbAction.Options {
+            listOf(
+                optionItem(id + "_on", R.string.value_on, value) {
+                    apply(true)
+                    host.onDisplayPrefsChanged()
+                },
+                optionItem(id + "_off", R.string.value_off, !value) {
+                    apply(false)
+                    host.onDisplayPrefsChanged()
+                }
+            )
         }
+    )
+
+    /**
+     * One value in the panel. It carries no icon: the panel is a list of words
+     * to pick between, the way the console writes its option menus, and a
+     * column of identical glyphs next to them would say nothing.
+     */
+    private fun optionItem(
+        id: String,
+        labelRes: Int,
+        selected: Boolean,
+        apply: () -> Unit
+    ): XmbItem = XmbItem(
+        id = id,
+        label = s(labelRes),
+        sub = if (selected) s(R.string.value_selected) else null,
+        current = selected,
+        action = XmbAction.Command { apply() }
     )
 
     private fun infoItem(id: String, labelRes: Int, value: String): XmbItem =
