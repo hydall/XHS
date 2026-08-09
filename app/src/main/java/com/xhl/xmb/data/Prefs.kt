@@ -69,6 +69,12 @@ class Prefs(context: Context) {
         get() = sp.getInt(K_CONTROL_MODE, CONTROL_SWIPE).coerceIn(CONTROL_SWIPE, CONTROL_TAP)
         set(v) = sp.edit().putInt(K_CONTROL_MODE, v.coerceIn(CONTROL_SWIPE, CONTROL_TAP)).apply()
 
+    /** 0 = a label under the current category only, 1 = under every category. */
+    var categoryLabels: Int
+        get() = sp.getInt(K_CATEGORY_LABELS, LABELS_CURRENT).coerceIn(LABELS_CURRENT, LABELS_ALL)
+        set(v) = sp.edit()
+            .putInt(K_CATEGORY_LABELS, v.coerceIn(LABELS_CURRENT, LABELS_ALL)).apply()
+
     /** 0 = the PS3 columns, 1 = Settings, the user's own columns and All applications. */
     var categoryMode: Int
         get() = sp.getInt(K_CATEGORY_MODE, CATEGORY_STANDARD)
@@ -194,6 +200,7 @@ class Prefs(context: Context) {
         const val K_ICON_SIZE = "icon_size"
         const val K_CONTROL_MODE = "control_mode"
         const val K_CATEGORY_MODE = "category_mode"
+        const val K_CATEGORY_LABELS = "category_labels"
         const val K_CUSTOM_CATEGORIES = "custom_categories"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
@@ -204,6 +211,9 @@ class Prefs(context: Context) {
 
         const val CATEGORY_STANDARD = 0
         const val CATEGORY_CUSTOM = 1
+
+        const val LABELS_CURRENT = 0
+        const val LABELS_ALL = 1
 
         const val APP_ICON_TV = 0
         const val APP_ICON_ROUND = 1

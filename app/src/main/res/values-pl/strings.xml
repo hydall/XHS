@@ -25,6 +25,7 @@
     <string name="st_about">Informacje o systemie</string>
     <string name="th_control">Tryb sterowania</string>
     <string name="th_categories">Kategorie</string>
+    <string name="th_category_labels">Podpisy kategorii</string>
     <string name="th_color">Kolor tła</string>
     <string name="th_daynight">Dzień / Noc</string>
     <string name="th_wave_speed">Szybkość fali</string>
@@ -84,6 +85,10 @@
     <string name="app_icon_round">Okrągła</string>
     <string name="app_icon_square">Kwadratowa</string>
     <string name="app_icon_material_you">Zaokrąglony</string>
+    <string name="labels_current">Tylko bieżąca</string>
+    <string name="labels_current_sub">Jeden podpis w punkcie krzyża, jak na PS3</string>
+    <string name="labels_all">Pod wszystkimi</string>
+    <string name="labels_all_sub">Podpis pod każdą ikoną paska</string>
     <string name="category_standard">Standardowe</string>
     <string name="category_standard_sub">Kolumny PS3, wypełniane automatycznie</string>
     <string name="category_custom">Moje kategorie</string>

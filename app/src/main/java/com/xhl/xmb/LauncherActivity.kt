@@ -210,6 +210,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.showClock = prefs.showClock
         xmb.originalClockStyle = prefs.originalClockStyle
         xmb.tapMode = prefs.controlMode == Prefs.CONTROL_TAP
+        xmb.allCategoryLabels = prefs.categoryLabels == Prefs.LABELS_ALL
         xmb.setLayoutPreferences(
             prefs.textSize,
             prefs.iconSize,
