@@ -76,12 +76,44 @@ float, `b300` подмешивается в каждую запись, запи�
 **Смена цвета.** Настройки → Настройки темы → Цвет фона. Это 12 настоящих градиентов
 PS3 — каждый со своими двумя цветами и углом, в дневном и ночном варианте, — плюс
 режим «Оригинальный (по месяцу)», где, как на консоли, цвет меняется каждый месяц.
-Рядом — переключатель «День / Ночь», скорость и яркость волны, искры, звуки, полный
+Рядом — выбор фона (волна или обои Android, см. ниже), переключатель
+«День / Ночь», скорость и яркость волны, искры, звуки, полный
 экран, принудительная альбомная ориентация, часы, режим категорий и подписи
 категорий (только под текущей, как на PS3, или под каждым значком полосы).
 
 Значения градиентов взяты из разбора `.dds`-файлов PS3, сделанного проектом
 [linkev/PlayStation-3-XMB](https://github.com/linkev/PlayStation-3-XMB) (MIT).
+
+### Фон — обои Android
+
+Второй режим фона: Настройки → Настройки XHS → Фон → «Обои Android». Волна при этом
+не считается и не рисуется вовсе (`GLSurfaceView` уходит из раскладки), а окно
+становится прозрачным и просит систему показать под собой обои — флаг
+`FLAG_SHOW_WALLPAPER`. Рисует их сама система, поэтому живые обои остаются живыми,
+параллакс работает как в любом другом лаунчере и никаких разрешений не нужно.
+
+Поверх обоев лежат две настройки, которые появляются в том же подменю, как только
+режим выбран:
+
+* **Затемнение** (0–90%) — чёрная вуаль поверх обоев, чтобы подписи меню читались
+  над светлой фотографией. Рисуется в `wallpaper/WallpaperView.kt`.
+* **Размытие** (0–100%) — на Android 12 и новее размывает сама система, тем же
+  механизмом, что и шторка уведомлений (`FLAG_BLUR_BEHIND` + `blurBehindRadius`);
+  живые обои под размытием продолжают двигаться. Там, где этого нет — на старых
+  версиях или когда устройство отключило межоконное размытие, — `WallpaperView`
+  берёт снимок обоев и размывает его сам: тремя проходами box-фильтра по
+  уменьшенному буферу (каждый проход пишет результат транспонированным, так что
+  одна процедура размывает обе оси). Чем сильнее размытие, тем меньше буфер —
+  растянутый обратно на экран, он даёт половину размытия сам по себе.
+
+  Снимок нужен не всегда: живые обои снять нельзя, а с Android 11 чтение
+  пользовательских обоев требует разрешения на медиафайлы, которого лаунчеру
+  просить незачем. В обоих случаях размытие на старых версиях просто не
+  применяется — обои и затемнение остаются на месте.
+
+Рядом лежит пункт «Выбрать обои», открывающий системный выбор обоев
+(`ACTION_SET_WALLPAPER`). Настройки волны — скорость, яркость и искры — в режиме
+обоев из меню убираются: настраивать в этот момент нечего.
 
 ### Управление
 
@@ -155,6 +187,7 @@ app/src/main/java/com/xhl/xmb/
 │   ├── GlyphCache.kt          растеризация иконок с ореолом
 │   └── IconCache.kt           иконки приложений (фоновая загрузка, LRU)
 ├── wave/                      фон: GLSurfaceView, конвейер сплайна и шейдеры
+├── wallpaper/WallpaperView.kt второй фон: затемнение и размытие обоев Android
 └── audio/XmbSound.kt          синтез звуков меню
 ```
 
@@ -164,7 +197,10 @@ app/src/main/java/com/xhl/xmb/
 PSP XrossMediaBar: the crossing horizontal/vertical bars with hand-drawn vector XMB
 icons and continuous distance-driven animation, the animated wave background ported from the
 reverse engineered PS3 spline pipeline, with a full colour picker (including the PS3 "colour of the month"
-mode), and gesture navigation — vertical swipes move through the current column,
+mode). The background comes in two flavours: that wave, or the ordinary Android
+wallpaper — drawn by the system behind a see-through window, so live wallpapers stay
+alive, with dimming and blur laid over it. Then there is gesture navigation —
+vertical swipes move through the current column,
 horizontal swipes change columns, tap launches the selected item. A second control
 mode drops the cursor altogether: categories and items are picked by tapping them
 directly, so nothing grows or glows and every label just gets a drop shadow. The bar
