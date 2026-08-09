@@ -3,25 +3,17 @@
     <string name="app_name">XHS</string>
 
     <!-- categories -->
-    <string name="cat_users">Users</string>
     <string name="cat_settings">Settings</string>
     <string name="cat_photo">Photo</string>
     <string name="cat_music">Music</string>
     <string name="cat_video">Video</string>
     <string name="cat_game">Game</string>
     <string name="cat_apps">Apps</string>
+    <string name="cat_all_apps">All applications</string>
     <string name="cat_network">Network</string>
     <string name="cat_friends">Friends</string>
 
-    <!-- users -->
-    <string name="users_owner_sub">Signed in on this device</string>
-    <string name="users_player">Player</string>
-    <string name="users_accounts">Accounts</string>
-    <string name="users_accounts_sub">Manage accounts and sync</string>
-    <string name="users_security">Security</string>
-    <string name="users_security_sub">Screen lock and credentials</string>
     <string name="users_home_app">Default home app</string>
-    <string name="users_home_app_sub">Choose which launcher starts on Home</string>
 
     <!-- settings -->
     <string name="st_theme">XHS Settings</string>
@@ -39,6 +31,7 @@
 
     <!-- theme settings -->
     <string name="th_control">Control Mode</string>
+    <string name="th_categories">Categories</string>
     <string name="th_color">Background Colour</string>
     <string name="th_daynight">Day / Night</string>
     <string name="th_wave_speed">Wave Speed</string>
@@ -102,6 +95,43 @@
     <string name="app_icon_round">Round</string>
     <string name="app_icon_square">Square</string>
     <string name="app_icon_material_you">Rounded</string>
+    <string name="category_standard">Standard</string>
+    <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
+    <string name="category_custom">My categories</string>
+    <string name="category_custom_sub">Settings, your own columns and All applications</string>
+
+    <!-- custom categories -->
+    <string name="cc_new">New category</string>
+    <string name="cc_new_sub">Create a column of your own</string>
+    <string name="cc_name_hint">Category name</string>
+    <string name="cc_untitled">Category</string>
+    <string name="cc_apps">Applications</string>
+    <string name="cc_rename">Rename</string>
+    <string name="cc_icon">Icon</string>
+    <string name="cc_delete">Delete category</string>
+    <string name="cc_delete_confirm">Delete this category? The applications stay installed.</string>
+    <string name="cc_assigned">In this category</string>
+    <string name="cc_not_assigned">Not in this category</string>
+    <string name="cc_empty_sub">Add applications in Settings &gt; XHS Settings &gt; Categories</string>
+
+    <!-- icon names -->
+    <string name="icon_folder">Folder</string>
+    <string name="icon_apps">Grid</string>
+    <string name="icon_game">Gamepad</string>
+    <string name="icon_music">Note</string>
+    <string name="icon_video">Film</string>
+    <string name="icon_photo">Flower</string>
+    <string name="icon_network">Globe</string>
+    <string name="icon_friends">Friends</string>
+    <string name="icon_user">User</string>
+    <string name="icon_clock">Clock</string>
+    <string name="icon_palette">Palette</string>
+    <string name="icon_sparkle">Sparkle</string>
+    <string name="icon_gear">Gear</string>
+    <string name="icon_storage">Storage</string>
+    <string name="icon_lock">Lock</string>
+    <string name="icon_power">Power</string>
+    <string name="icon_search">Search</string>
 
     <!-- about -->
     <string name="about_model">Model</string>

@@ -18,11 +18,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -290,6 +292,39 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             .show()
     }
 
+    override fun onClockTapped(source: Rect) {
+        launchIntent(clockIntent(), source)
+    }
+
+    /**
+     * The clock application, found the way the platform describes it: whoever
+     * handles the alarm intent is the clock app, so its own launcher entry is
+     * opened. Devices without one fall back to the date and time settings.
+     */
+    private fun clockIntent(): Intent {
+        val pm = packageManager
+        val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        val handler = try {
+            alarms.resolveActivity(pm)
+        } catch (t: Throwable) {
+            null
+        }
+        if (handler != null) {
+            launchIntentFor(handler.packageName)?.let { return it }
+            return alarms
+        }
+        for (name in CLOCK_PACKAGES) {
+            launchIntentFor(name)?.let { return it }
+        }
+        return Intent(Settings.ACTION_DATE_SETTINGS)
+    }
+
+    private fun launchIntentFor(packageName: String): Intent? = try {
+        packageManager.getLaunchIntentForPackage(packageName)
+    } catch (t: Throwable) {
+        null
+    }
+
     // ----------------------------------------------------- MenuBuilder.Host
 
     override fun launchApp(entry: AppRepository.Entry, source: Rect) {
@@ -338,6 +373,74 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAppIconMode(prefs.appIconMode)
     }
 
+    override fun onCustomCategoriesChanged() {
+        xmb.rebuild()
+    }
+
+    override fun createCustomCategory() {
+        askForName(R.string.cc_new, "") { name ->
+            prefs.addCustomCategory(name)
+            xmb.rebuild()
+        }
+    }
+
+    override fun renameCustomCategory(id: String, currentName: String) {
+        askForName(R.string.cc_rename, currentName) { name ->
+            prefs.renameCustomCategory(id, name)
+            xmb.rebuild()
+        }
+    }
+
+    override fun deleteCustomCategory(id: String, name: String) {
+        sound.play(XmbSound.NOTICE)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(name)
+            .setMessage(R.string.cc_delete_confirm)
+            .setPositiveButton(R.string.cc_delete) { _, _ ->
+                prefs.removeCustomCategory(id)
+                // The column being edited is gone, so its own menu goes with it.
+                xmb.goBack()
+                xmb.rebuild()
+            }
+            .setNegativeButton(R.string.opt_cancel, null)
+            .setOnDismissListener { sound.play(XmbSound.NOTICE_BACK) }
+            .show()
+    }
+
+    /** Single line prompt used to create and to rename a column. */
+    private fun askForName(titleRes: Int, initial: String, accept: (String) -> Unit) {
+        val input = EditText(this)
+        input.setSingleLine()
+        input.setText(initial)
+        input.setSelection(input.text.length)
+        input.hint = getString(R.string.cc_name_hint)
+
+        val padding = (24 * resources.displayMetrics.density).toInt()
+        val frame = FrameLayout(this)
+        frame.setPadding(padding, padding / 2, padding, 0)
+        frame.addView(
+            input,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        sound.play(XmbSound.NOTICE)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(titleRes)
+            .setView(frame)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) accept(name)
+            }
+            .setNegativeButton(R.string.opt_cancel, null)
+            .setOnDismissListener { sound.play(XmbSound.NOTICE_BACK) }
+            .create()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+    }
+
     // ---------------------------------------------------------------- utils
 
     private fun launchOptions(source: Rect): Bundle? = try {
@@ -356,6 +459,22 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             local.top + location[1],
             local.right + location[0],
             local.bottom + location[1]
+        )
+    }
+
+    private companion object {
+        /** Tried in order when nothing answers the alarm intent. */
+        val CLOCK_PACKAGES = listOf(
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+            "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock",
+            "com.coloros.alarmclock",
+            "com.oppo.alarmclock",
+            "com.asus.deskclock",
+            "com.lge.clock",
+            "com.htc.android.worldclock",
+            "com.transsion.deskclock"
         )
     }
 

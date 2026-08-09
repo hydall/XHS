@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
-import android.os.UserManager
 import android.provider.Settings
 import com.xhl.xmb.R
 import com.xhl.xmb.model.XmbAction
@@ -14,8 +13,12 @@ import com.xhl.xmb.theme.XmbThemes
 import com.xhl.xmb.ui.Glyphs
 
 /**
- * Builds the XMB tree: the nine columns of the horizontal bar in the order the
- * PS3 uses, plus the Settings sub menus.
+ * Builds the XMB tree: the columns of the horizontal bar in the order the PS3
+ * uses, plus the Settings sub menus.
+ *
+ * The bar comes in two flavours, see [Prefs.categoryMode]: the automatic PS3
+ * columns, or Settings plus whatever columns the user built themselves plus
+ * All applications.
  */
 class MenuBuilder(
     private val context: Context,
@@ -29,6 +32,11 @@ class MenuBuilder(
         fun onThemeChanged()
         fun onDisplayPrefsChanged()
         fun onAppIconModeChanged()
+        /** The bar has to be rebuilt: a column was added, edited or removed. */
+        fun onCustomCategoriesChanged()
+        fun createCustomCategory()
+        fun renameCustomCategory(id: String, currentName: String)
+        fun deleteCustomCategory(id: String, name: String)
     }
 
     @Volatile
@@ -39,17 +47,36 @@ class MenuBuilder(
 
     fun build(installed: List<AppRepository.Entry>): List<XmbCategory> {
         apps = installed
-        return listOf(
-            XmbCategory("users", s(R.string.cat_users), Glyphs.USERS, usersItems()),
-            XmbCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS, settingsItems()),
-            XmbCategory("photo", s(R.string.cat_photo), Glyphs.PHOTO, group(AppRepository.Group.PHOTO)),
-            XmbCategory("music", s(R.string.cat_music), Glyphs.MUSIC, group(AppRepository.Group.MUSIC)),
-            XmbCategory("video", s(R.string.cat_video), Glyphs.VIDEO, group(AppRepository.Group.VIDEO)),
-            XmbCategory("game", s(R.string.cat_game), Glyphs.GAME, group(AppRepository.Group.GAME)),
-            XmbCategory("apps", s(R.string.cat_apps), Glyphs.APPS, allApps()),
-            XmbCategory("network", s(R.string.cat_network), Glyphs.NETWORK, group(AppRepository.Group.NETWORK)),
-            XmbCategory("friends", s(R.string.cat_friends), Glyphs.FRIENDS, group(AppRepository.Group.FRIENDS))
-        )
+        return if (prefs.categoryMode == Prefs.CATEGORY_CUSTOM) customColumns() else standardColumns()
+    }
+
+    private fun standardColumns(): List<XmbCategory> = listOf(
+        XmbCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS, settingsItems()),
+        XmbCategory("photo", s(R.string.cat_photo), Glyphs.PHOTO, group(AppRepository.Group.PHOTO)),
+        XmbCategory("music", s(R.string.cat_music), Glyphs.MUSIC, group(AppRepository.Group.MUSIC)),
+        XmbCategory("video", s(R.string.cat_video), Glyphs.VIDEO, group(AppRepository.Group.VIDEO)),
+        XmbCategory("game", s(R.string.cat_game), Glyphs.GAME, group(AppRepository.Group.GAME)),
+        XmbCategory("apps", s(R.string.cat_apps), Glyphs.APPS, allApps()),
+        XmbCategory("network", s(R.string.cat_network), Glyphs.NETWORK, group(AppRepository.Group.NETWORK)),
+        XmbCategory("friends", s(R.string.cat_friends), Glyphs.FRIENDS, group(AppRepository.Group.FRIENDS))
+    )
+
+    /** Settings, the columns made in Settings, and everything installed. */
+    private fun customColumns(): List<XmbCategory> {
+        val columns = ArrayList<XmbCategory>()
+        columns.add(XmbCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS, settingsItems()))
+        for (category in prefs.customCategories) {
+            columns.add(
+                XmbCategory(
+                    id = "custom_" + category.id,
+                    label = category.name.ifBlank { s(R.string.cc_untitled) },
+                    glyph = category.glyph,
+                    items = customItems(category)
+                )
+            )
+        }
+        columns.add(XmbCategory("apps", s(R.string.cat_all_apps), Glyphs.APPS, allApps()))
+        return columns
     }
 
     // -------------------------------------------------------------- columns
@@ -62,6 +89,11 @@ class MenuBuilder(
     private fun allApps(): List<XmbItem> {
         val items = apps.map { appItem(it) }
         return items.ifEmpty { listOf(emptyItem()) }
+    }
+
+    private fun customItems(category: CustomCategory): List<XmbItem> {
+        val items = apps.filter { category.packages.contains(it.packageName) }.map { appItem(it) }
+        return items.ifEmpty { listOf(emptyCustomItem()) }
     }
 
     private fun appItem(entry: AppRepository.Entry): XmbItem = XmbItem(
@@ -81,28 +113,12 @@ class MenuBuilder(
         glyph = Glyphs.FOLDER
     )
 
-    private fun usersItems(): List<XmbItem> = listOf(
-        XmbItem(
-            id = "user_self",
-            label = userName(),
-            sub = s(R.string.users_owner_sub),
-            glyph = Glyphs.USER,
-            action = XmbAction.Launch { source ->
-                host.launchIntent(Intent(Settings.ACTION_SETTINGS), source)
-            }
-        ),
-        intentItem(
-            "user_accounts", R.string.users_accounts, Glyphs.FOLDER,
-            Settings.ACTION_SYNC_SETTINGS, R.string.users_accounts_sub
-        ),
-        intentItem(
-            "user_security", R.string.users_security, Glyphs.LOCK,
-            Settings.ACTION_SECURITY_SETTINGS, R.string.users_security_sub
-        ),
-        intentItem(
-            "user_home", R.string.users_home_app, Glyphs.SCREEN_FULL,
-            Settings.ACTION_HOME_SETTINGS, R.string.users_home_app_sub
-        )
+    /** Placeholder of a column the user made but has not filled yet. */
+    private fun emptyCustomItem(): XmbItem = XmbItem(
+        id = "empty_custom",
+        label = s(R.string.empty_category),
+        sub = s(R.string.cc_empty_sub),
+        glyph = Glyphs.FOLDER
     )
 
     private fun settingsItems(): List<XmbItem> = listOf(
@@ -140,6 +156,13 @@ class MenuBuilder(
             sub = s(controlModeName(prefs.controlMode)),
             glyph = if (prefs.controlMode == Prefs.CONTROL_TAP) Glyphs.TOUCH else Glyphs.SWIPE,
             action = XmbAction.Submenu { controlItems() }
+        ),
+        XmbItem(
+            id = "th_categories",
+            label = s(R.string.th_categories),
+            sub = s(categoryModeName(prefs.categoryMode)),
+            glyph = Glyphs.FOLDER,
+            action = XmbAction.Submenu { categoryItems() }
         ),
         XmbItem(
             id = "th_color",
@@ -286,6 +309,156 @@ class MenuBuilder(
     private fun controlModeName(mode: Int): Int =
         if (mode == Prefs.CONTROL_TAP) R.string.control_tap else R.string.control_swipe
 
+    // ------------------------------------------------------ custom categories
+
+    /** Picks the flavour of the bar, and edits the columns of the custom one. */
+    private fun categoryItems(): List<XmbItem> {
+        val items = ArrayList<XmbItem>()
+        items.add(
+            categoryModeItem(
+                Prefs.CATEGORY_STANDARD, R.string.category_standard, R.string.category_standard_sub,
+                Glyphs.APPS
+            )
+        )
+        items.add(
+            categoryModeItem(
+                Prefs.CATEGORY_CUSTOM, R.string.category_custom, R.string.category_custom_sub,
+                Glyphs.FOLDER
+            )
+        )
+        items.add(
+            XmbItem(
+                id = "cc_new",
+                label = s(R.string.cc_new),
+                sub = s(R.string.cc_new_sub),
+                glyph = Glyphs.PLUS,
+                action = XmbAction.Command { host.createCustomCategory() }
+            )
+        )
+        for (category in prefs.customCategories) {
+            items.add(
+                XmbItem(
+                    id = "cc_" + category.id,
+                    label = category.name.ifBlank { s(R.string.cc_untitled) },
+                    sub = context.getString(R.string.apps_count, category.packages.size),
+                    glyph = category.glyph,
+                    action = XmbAction.Submenu { customCategoryItems(category.id) }
+                )
+            )
+        }
+        return items
+    }
+
+    private fun categoryModeItem(mode: Int, labelRes: Int, subRes: Int, glyph: String): XmbItem =
+        XmbItem(
+            id = "category_mode_$mode",
+            label = s(labelRes),
+            sub = if (prefs.categoryMode == mode) s(R.string.value_selected) else s(subRes),
+            glyph = glyph,
+            action = XmbAction.Command {
+                prefs.categoryMode = mode
+                host.onCustomCategoriesChanged()
+            }
+        )
+
+    /**
+     * Everything that can be done to one column. The column is looked up again
+     * on every rebuild so renaming it, or deleting it, is reflected at once.
+     */
+    private fun customCategoryItems(id: String): List<XmbItem> {
+        val category = prefs.customCategory(id) ?: return emptyList()
+        return listOf(
+            XmbItem(
+                id = "cc_apps_$id",
+                label = s(R.string.cc_apps),
+                sub = context.getString(R.string.apps_count, category.packages.size),
+                glyph = Glyphs.APPS,
+                action = XmbAction.Submenu { customCategoryApps(id) }
+            ),
+            XmbItem(
+                id = "cc_rename_$id",
+                label = s(R.string.cc_rename),
+                sub = category.name.ifBlank { s(R.string.cc_untitled) },
+                glyph = Glyphs.INFO,
+                action = XmbAction.Command { host.renameCustomCategory(id, category.name) }
+            ),
+            XmbItem(
+                id = "cc_icon_$id",
+                label = s(R.string.cc_icon),
+                glyph = category.glyph,
+                action = XmbAction.Submenu { customCategoryGlyphs(id) }
+            ),
+            XmbItem(
+                id = "cc_delete_$id",
+                label = s(R.string.cc_delete),
+                glyph = Glyphs.BACK,
+                action = XmbAction.Command {
+                    host.deleteCustomCategory(id, category.name.ifBlank { s(R.string.cc_untitled) })
+                }
+            )
+        )
+    }
+
+    /** The whole app list, with the ones already in the column marked. */
+    private fun customCategoryApps(id: String): List<XmbItem> {
+        val category = prefs.customCategory(id) ?: return emptyList()
+        val items = apps.distinctBy { it.packageName }.map { entry ->
+            val assigned = category.packages.contains(entry.packageName)
+            XmbItem(
+                id = "cc_app_" + id + "_" + entry.key,
+                label = entry.label,
+                sub = s(if (assigned) R.string.cc_assigned else R.string.cc_not_assigned),
+                iconKey = entry.key,
+                iconLoader = entry.loadIcon,
+                bannerLoader = entry.loadBanner,
+                action = XmbAction.Command {
+                    prefs.toggleCustomCategoryApp(id, entry.packageName)
+                    host.onCustomCategoriesChanged()
+                }
+            )
+        }
+        return items.ifEmpty { listOf(emptyItem()) }
+    }
+
+    private fun customCategoryGlyphs(id: String): List<XmbItem> {
+        val category = prefs.customCategory(id) ?: return emptyList()
+        return CustomCategory.GLYPHS.map { glyph ->
+            XmbItem(
+                id = "cc_glyph_" + id + "_" + glyph,
+                label = s(glyphName(glyph)),
+                sub = if (category.glyph == glyph) s(R.string.value_selected) else null,
+                glyph = glyph,
+                action = XmbAction.Command {
+                    prefs.setCustomCategoryGlyph(id, glyph)
+                    host.onCustomCategoriesChanged()
+                }
+            )
+        }
+    }
+
+    private fun categoryModeName(mode: Int): Int =
+        if (mode == Prefs.CATEGORY_CUSTOM) R.string.category_custom else R.string.category_standard
+
+    private fun glyphName(glyph: String): Int = when (glyph) {
+        Glyphs.APPS -> R.string.icon_apps
+        Glyphs.GAME -> R.string.icon_game
+        Glyphs.MUSIC -> R.string.icon_music
+        Glyphs.VIDEO -> R.string.icon_video
+        Glyphs.PHOTO -> R.string.icon_photo
+        Glyphs.NETWORK -> R.string.icon_network
+        Glyphs.FRIENDS -> R.string.icon_friends
+        Glyphs.USER -> R.string.icon_user
+        Glyphs.CLOCK -> R.string.icon_clock
+        Glyphs.PALETTE -> R.string.icon_palette
+        Glyphs.SPARKLE -> R.string.icon_sparkle
+        Glyphs.GEAR -> R.string.icon_gear
+        Glyphs.STORAGE -> R.string.icon_storage
+        Glyphs.LOCK -> R.string.icon_lock
+        Glyphs.POWER -> R.string.icon_power
+        Glyphs.SEARCH -> R.string.icon_search
+        else -> R.string.icon_folder
+    }
+
     private fun appIconItems(): List<XmbItem> = listOf(
         appIconItem(Prefs.APP_ICON_TV, R.string.app_icon_tv),
         appIconItem(Prefs.APP_ICON_ROUND, R.string.app_icon_round),
@@ -376,23 +549,6 @@ class MenuBuilder(
     )
 
     private fun s(res: Int): String = context.getString(res)
-
-    private fun userName(): String {
-        val manager = context.getSystemService(Context.USER_SERVICE) as? UserManager
-        val name = try {
-            manager?.userName
-        } catch (t: Throwable) {
-            null
-        }
-        if (!name.isNullOrBlank()) return name
-        val device = try {
-            Settings.Global.getString(context.contentResolver, "device_name")
-        } catch (t: Throwable) {
-            null
-        }
-        if (!device.isNullOrBlank()) return device
-        return s(R.string.users_player)
-    }
 
     private fun versionName(): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"

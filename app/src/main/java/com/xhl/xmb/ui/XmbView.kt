@@ -56,6 +56,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         fun onRequestCategories(): List<XmbCategory>?
         fun onLongPressItem(item: XmbItem, source: Rect)
         fun onSound(kind: Int)
+        /** The clock in the corner was touched; the host opens the clock app. */
+        fun onClockTapped(source: Rect)
     }
 
     companion object {
@@ -237,6 +239,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var originalClockText = ""
     private var clockStamp = 0L
 
+    /** Where the clock was last painted, so it can be touched to open the clock app. */
+    private val clockBounds = RectF()
+
     // ---------------------------------------------------------------- input
 
     private var axis = AXIS_NONE
@@ -338,6 +343,20 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // the cross point; the cursor is moved with swipes, never by aiming at a
         // row. With tap control the tap goes to what is under the finger.
         override fun onSingleTapUp(e: MotionEvent): Boolean {
+            // The clock owns its corner in both modes: touching it opens the
+            // clock application instead of whatever the bar is pointing at.
+            if (showClock && clockBounds.contains(e.x, e.y)) {
+                callbacks?.onSound(SOUND_LAUNCH)
+                callbacks?.onClockTapped(
+                    Rect(
+                        clockBounds.left.toInt(),
+                        clockBounds.top.toInt(),
+                        clockBounds.right.toInt(),
+                        clockBounds.bottom.toInt()
+                    )
+                )
+                return true
+            }
             if (tapMode) tapAt(e.x, e.y) else activateSelected()
             return true
         }
@@ -639,7 +658,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
         }
 
-        if (showClock) drawClock(canvas)
+        if (showClock) drawClock(canvas) else clockBounds.setEmpty()
 
         if (animating || marqueeRunning || selectionGlowRunning) postInvalidateOnAnimation()
     }
@@ -1004,11 +1023,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         clockPaint.textSize = 34f * scale
         clockPaint.alpha = 235
         canvas.drawText(clockTime, right, top + clockPaint.textSize, clockPaint)
+        val timeWidth = clockPaint.measureText(clockTime)
 
         val timeBottom = top + clockPaint.textSize
         clockPaint.textSize = 16f * scale
         clockPaint.alpha = 165
-        canvas.drawText(clockDate, right, timeBottom + 22f * scale, clockPaint)
+        val dateBaseline = timeBottom + 22f * scale
+        canvas.drawText(clockDate, right, dateBaseline, clockPaint)
+
+        val textWidth = max(timeWidth, clockPaint.measureText(clockDate))
+        setClockBounds(right - textWidth, top, right, dateBaseline + clockPaint.textSize * 0.3f)
+    }
+
+    /** The painted clock plus a margin, so it is comfortable to hit. */
+    private fun setClockBounds(left: Float, top: Float, right: Float, bottom: Float) {
+        val margin = 10f * scale
+        clockBounds.set(left - margin, top - margin, right + margin, bottom + margin)
     }
 
     private fun drawOriginalClock(canvas: Canvas) {
@@ -1036,6 +1066,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         clockPanelPath.arcTo(RectF(left, top, left + radius * 2f, top + radius * 2f), 180f, 90f)
         clockPanelPath.close()
         canvas.drawPath(clockPanelPath, clockPanelPaint)
+        setClockBounds(left, top, right, top + height)
 
         clockPanelEdgePaint.strokeWidth = max(1f, scale)
         clockPanelEdgePaint.color = 0x66FFFFFF
