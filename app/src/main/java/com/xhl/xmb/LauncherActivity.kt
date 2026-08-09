@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -41,6 +42,7 @@ import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
 import com.xhl.xmb.theme.XmbThemes
 import com.xhl.xmb.ui.XmbView
+import com.xhl.xmb.wallpaper.WallpaperView
 import com.xhl.xmb.wave.WaveView
 import java.util.concurrent.Executors
 
@@ -50,6 +52,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private lateinit var repository: AppRepository
     private lateinit var menu: MenuBuilder
     private lateinit var wave: WaveView
+    private lateinit var wallpaper: WallpaperView
     private lateinit var xmb: XmbView
     private val sound = XmbSound(this)
 
@@ -57,6 +60,12 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private val main = Handler(Looper.getMainLooper())
 
     private var menuLoaded = false
+
+    /** Background mode, dimming and blur rolled into one, to spot a real change. */
+    private var backgroundState = -1
+
+    /** True between [onResume] and [onPause], so the wave is only run then. */
+    private var resumed = false
 
     private val reload = Runnable { loadMenu(false) }
 
@@ -85,6 +94,14 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         sound.enabled = prefs.sounds
 
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        // The window is asked for its alpha channel once and for good, before
+        // it is ever handed to the window manager. Whether the frame is wiped
+        // before it is drawn into is settled the moment the window is attached
+        // and from this very format: a window that only turns see-through
+        // later on keeps drawing over whatever the buffer it was handed
+        // happens to still hold, which is the last thing anything drew into
+        // it. Wherever the launcher then draws nothing, that rubbish shows.
+        window.setFormat(PixelFormat.TRANSLUCENT)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val attributes = window.attributes
@@ -95,9 +112,17 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         val root = FrameLayout(this)
         wave = WaveView(this)
+        wallpaper = WallpaperView(this)
         xmb = XmbView(this)
         root.addView(
             wave,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        root.addView(
+            wallpaper,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -156,15 +181,22 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onResume() {
         super.onResume()
-        wave.onResume()
+        resumed = true
         applyTheme()
+        // Whether the platform is willing to blur can change while we are away
+        // (battery saver turns it off), so the background is laid out afresh.
+        // This is also what starts the wave back up, if it is the background.
+        backgroundState = -1
         applyDisplayPrefs()
+        // The wallpaper itself may well have been changed while we were away.
+        wallpaper.refresh()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         wave.onPause()
         main.removeCallbacks(clockTick)
     }
@@ -172,6 +204,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
+        wallpaper.release()
         sound.release()
         io.shutdownNow()
     }
@@ -203,7 +236,92 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAccent(theme.accent(night))
     }
 
+    /**
+     * Puts the chosen background behind the cross: the wave, the wallpaper
+     * Android itself shows, or the wave drawn over that wallpaper.
+     *
+     * The wallpaper is not drawn by the launcher. The window is made
+     * see-through and asks for the wallpaper behind it, so a live wallpaper
+     * keeps living and no permission is needed. What is stacked between the two
+     * is the wave's own surface, which the system composites below the window:
+     * with an alpha channel of its own it lets the wallpaper through wherever
+     * the ribbons are not.
+     *
+     * Dimming is a scrim drawn by [WallpaperView], or, with the wave over the
+     * wallpaper, by the wave itself under the ribbons. Blurring is done by the
+     * platform where it can (Android 12 and up), and by a snapshot in the view
+     * where it cannot.
+     */
+    private fun applyBackground() {
+        val mode = prefs.backgroundMode
+        val behindIsWallpaper = mode != Prefs.BACKGROUND_WAVE
+        val drawsWave = mode != Prefs.BACKGROUND_WALLPAPER
+        val waveOverWallpaper = behindIsWallpaper && drawsWave
+
+        val dim = if (behindIsWallpaper) prefs.wallpaperDim else 0
+        // Blurring is only offered where the wallpaper is on its own: both the
+        // platform blur, which takes everything behind the window, and the
+        // snapshot, which is drawn in it, would take the wave with them.
+        val blur = if (mode == Prefs.BACKGROUND_WALLPAPER) prefs.wallpaperBlur else 0
+
+        val state = (mode * 101 + blur) * 101 + dim
+        if (state == backgroundState) return
+        backgroundState = state
+
+        wave.visibility = if (drawsWave) View.VISIBLE else View.GONE
+        wallpaper.visibility = if (behindIsWallpaper) View.VISIBLE else View.GONE
+        // A wave nobody can see is a wave nobody has to compute.
+        if (drawsWave) { if (resumed) wave.onResume() } else wave.onPause()
+        wave.setOverWallpaper(waveOverWallpaper, dim / 100f)
+
+        if (behindIsWallpaper) {
+            // Nothing of ours goes behind the cross: the window carries no
+            // background of its own, and asks for the wallpaper below it.
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        } else {
+            // The wave covers the window, and black is what shows until it
+            // does. The window keeps its alpha channel either way — it is the
+            // background drawn here, not the format, that makes it opaque.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        }
+
+        // Over the wave the dimming has already been drawn under the ribbons.
+        wallpaper.setDim(if (waveOverWallpaper) 0 else dim)
+        wallpaper.setBlur(blur, applyWindowBlur(blur))
+    }
+
+    /**
+     * Android 12 can blur whatever is behind the window, the wallpaper
+     * included, and a live wallpaper keeps moving under it. Returns true when
+     * the blur took, so the view knows it has nothing left to do itself.
+     */
+    private fun applyWindowBlur(percent: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val supported = try {
+            windowManager.isCrossWindowBlurEnabled
+        } catch (t: Throwable) {
+            false
+        }
+        val radius = if (supported) {
+            (percent / 100f * MAX_BLUR_DP * resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+        val attributes = window.attributes
+        if (radius > 0) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        }
+        attributes.blurBehindRadius = radius
+        window.attributes = attributes
+        return radius > 0
+    }
+
     private fun applyDisplayPrefs() {
+        applyBackground()
         wave.setWaveSpeed(prefs.waveSpeedFactor())
         wave.setWaveIntensity(prefs.waveAmountFactor())
         wave.setParticlesEnabled(prefs.particles)
@@ -220,10 +338,17 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAppIconMode(prefs.appIconMode)
         sound.enabled = prefs.sounds
 
-        requestedOrientation = if (prefs.forceLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // Android 8.0, and only that one, throws rather than shrugs when an
+        // activity that may show the wallpaper — which this one now may — asks
+        // for an orientation. There the launcher turns with the device.
+        try {
+            requestedOrientation = if (prefs.forceLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        } catch (t: IllegalStateException) {
+            // "Only fullscreen opaque activities can request orientation"
         }
 
         val controller: WindowInsetsControllerCompat =
@@ -464,6 +589,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     }
 
     private companion object {
+        /** Strongest wallpaper blur the window is asked for, in dp. */
+        const val MAX_BLUR_DP = 40f
+
         /** Tried in order when nothing answers the alarm intent. */
         val CLOCK_PACKAGES = listOf(
             "com.google.android.deskclock",

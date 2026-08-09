@@ -33,6 +33,11 @@
     <string name="th_control">Режим управления</string>
     <string name="th_categories">Категории</string>
     <string name="th_category_labels">Подписи категорий</string>
+    <string name="th_background">Фон</string>
+    <string name="th_wallpaper_dim">Затемнение</string>
+    <string name="th_wallpaper_blur">Размытие</string>
+    <string name="th_wallpaper_pick">Выбрать обои</string>
+    <string name="th_wallpaper_pick_sub">Открыть системный выбор обоев</string>
     <string name="th_color">Цвет фона</string>
     <string name="th_daynight">День / Ночь</string>
     <string name="th_wave_speed">Скорость волны</string>
@@ -100,6 +105,13 @@
     <string name="labels_current_sub">Одна подпись на точке креста, как на PS3</string>
     <string name="labels_all">Под всеми</string>
     <string name="labels_all_sub">Подпись под каждым значком полосы</string>
+    <string name="background_wave">Волна XMB</string>
+    <string name="background_wave_sub">Живая волна PS3</string>
+    <string name="background_wallpaper">Обои Android</string>
+    <string name="background_wallpaper_sub">Обои, которые показывает система</string>
+    <string name="background_wave_on_wallpaper">Волна поверх обоев</string>
+    <string name="background_wave_on_wallpaper_sub">Волна, между лентами которой видны обои</string>
+    <string name="percent">%1$d%%</string>
     <string name="category_standard">Стандартные</string>
     <string name="category_standard_sub">Колонки PS3, заполняются автоматически</string>
     <string name="category_custom">Свои категории</string>

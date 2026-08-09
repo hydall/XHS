@@ -14,6 +14,27 @@ class Prefs(context: Context) {
         get() = sp.getString(K_THEME, XmbThemes.AUTO) ?: XmbThemes.AUTO
         set(v) = sp.edit().putString(K_THEME, v).apply()
 
+    /**
+     * 0 = the XMB wave, 1 = the wallpaper Android itself shows, 2 = the wave
+     * drawn over that wallpaper.
+     */
+    var backgroundMode: Int
+        get() = sp.getInt(K_BACKGROUND_MODE, BACKGROUND_WAVE)
+            .coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        set(v) = sp.edit().putInt(
+            K_BACKGROUND_MODE, v.coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        ).apply()
+
+    /** Percentage of black laid over the wallpaper. */
+    var wallpaperDim: Int
+        get() = sp.getInt(K_WALLPAPER_DIM, 35).coerceIn(0, 90)
+        set(v) = sp.edit().putInt(K_WALLPAPER_DIM, v.coerceIn(0, 90)).apply()
+
+    /** Percentage of the strongest blur applied to the wallpaper. */
+    var wallpaperBlur: Int
+        get() = sp.getInt(K_WALLPAPER_BLUR, 0).coerceIn(0, 100)
+        set(v) = sp.edit().putInt(K_WALLPAPER_BLUR, v.coerceIn(0, 100)).apply()
+
     /** 0 = slow, 1 = normal, 2 = fast */
     var waveSpeed: Int
         get() = sp.getInt(K_SPEED, 1).coerceIn(0, 2)
@@ -187,6 +208,9 @@ class Prefs(context: Context) {
 
     companion object {
         const val K_THEME = "theme"
+        const val K_BACKGROUND_MODE = "background_mode"
+        const val K_WALLPAPER_DIM = "wallpaper_dim"
+        const val K_WALLPAPER_BLUR = "wallpaper_blur"
         const val K_SPEED = "wave_speed"
         const val K_AMOUNT = "wave_amount"
         const val K_DAY_NIGHT = "day_night"
@@ -205,6 +229,10 @@ class Prefs(context: Context) {
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
         const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
+
+        const val BACKGROUND_WAVE = 0
+        const val BACKGROUND_WALLPAPER = 1
+        const val BACKGROUND_WAVE_ON_WALLPAPER = 2
 
         const val CONTROL_SWIPE = 0
         const val CONTROL_TAP = 1

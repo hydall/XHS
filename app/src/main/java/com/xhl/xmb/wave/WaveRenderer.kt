@@ -34,6 +34,9 @@ class WaveRenderer : GLSurfaceView.Renderer {
         const val RES = SplineSettings.GRID_RESOLUTION
         const val TEX_W = SplineSettings.SPLINE_TEX_WIDTH
         const val TEX_H = SplineSettings.SPLINE_TEX_HEIGHT
+
+        /** Both ends of the backdrop gradient while it is only the dimming. */
+        val BLACK = floatArrayOf(0f, 0f, 0f)
     }
 
     // ------------------------------------------------------------- programs
@@ -45,6 +48,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
     private var bgDir = 0
     private var bgTMin = 0
     private var bgTSpan = 0
+    private var bgAlpha = 0
 
     private var waveProgram = 0
     private var wavePos = 0
@@ -94,6 +98,19 @@ class WaveRenderer : GLSurfaceView.Renderer {
     @Volatile var particles: Boolean = true
 
     /**
+     * True while the wave is drawn over the Android wallpaper. The gradient is
+     * then not drawn at all and the frame is cleared to nothing, so what the
+     * system draws below the launcher shows between the ribbons.
+     */
+    @Volatile var overWallpaper: Boolean = false
+
+    /** Black laid under the wave over the wallpaper, 0 to 1. */
+    @Volatile var wallpaperDim: Float = 0f
+
+    /** What the frame was last cleared to, so the colour is only set on a change. */
+    private var clearedToNothing = false
+
+    /**
      * [angleDeg] is stored the way the extracted `.dds` gradients store it, with
      * y pointing down, so the direction runs against a y down uv and the ramp is
      * normalised over the corners of the unit square.
@@ -131,6 +148,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
             bgDir = GLES30.glGetUniformLocation(bgProgram, "uDir")
             bgTMin = GLES30.glGetUniformLocation(bgProgram, "uTMin")
             bgTSpan = GLES30.glGetUniformLocation(bgProgram, "uTSpan")
+            bgAlpha = GLES30.glGetUniformLocation(bgProgram, "uAlpha")
         }
 
         waveProgram = buildProgram(WaveShaders.WAVE_VERTEX, WaveShaders.WAVE_FRAGMENT)
@@ -167,6 +185,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
         createSplineTexture()
 
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        clearedToNothing = false
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         lastNanos = 0L
@@ -192,14 +211,27 @@ class WaveRenderer : GLSurfaceView.Renderer {
         lastNanos = now
         phase += dt.coerceIn(0f, 0.1f) * speed
 
+        val toNothing = overWallpaper
+        if (toNothing != clearedToNothing) {
+            clearedToNothing = toNothing
+            GLES30.glClearColor(0f, 0f, 0f, if (toNothing) 0f else 1f)
+        }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        GLES30.glDisable(GLES30.GL_BLEND)
-        drawBackground()
+
+        // Over the wallpaper the backdrop is only the dimming, and it is drawn
+        // over nothing rather than over the gradient, so it needs blending.
+        if (toNothing) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            blendOver()
+        } else {
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+        drawBackdrop(toNothing)
 
         updateSplineTexture()
 
         GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        blendOver()
         setWaveViewport()
         drawWave()
 
@@ -212,13 +244,36 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
-    private fun drawBackground() {
+    /**
+     * Laying one thing over another, where the colour drawn does not carry its
+     * own alpha. The alpha channel is added instead of taking the source alpha
+     * as its factor as well, which would square it: the frame would be left
+     * more see-through than what was drawn into it, and the wave would show the
+     * black behind the launcher through its own ribbons.
+     */
+    private fun blendOver() {
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+    }
+
+    /**
+     * What lies under the wave: the theme gradient when the wave is the whole
+     * background, and the dimming — the same quad, black and see-through —
+     * when the wallpaper is behind it. The dimming goes here rather than over
+     * the finished frame so that only the wallpaper is taken down by it.
+     */
+    private fun drawBackdrop(overWallpaper: Boolean) {
         if (bgProgram == 0) return
+        val alpha = if (overWallpaper) wallpaperDim.coerceIn(0f, 1f) else 1f
+        if (alpha <= 0f) return
         GLES30.glUseProgram(bgProgram)
-        val s = startColor
-        val e = endColor
+        val s = if (overWallpaper) BLACK else startColor
+        val e = if (overWallpaper) BLACK else endColor
         GLES30.glUniform3f(bgColorStart, s[0], s[1], s[2])
         GLES30.glUniform3f(bgColorEnd, e[0], e[1], e[2])
+        GLES30.glUniform1f(bgAlpha, alpha)
         GLES30.glUniform2f(bgDir, dirX, dirY)
         GLES30.glUniform1f(bgTMin, tMin)
         GLES30.glUniform1f(bgTSpan, tSpan)
