@@ -626,20 +626,24 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         itemTargets.clear()
 
         if (categories.isNotEmpty()) {
-            val rootAlpha = 1f - 0.5f * min(1f, depthPos)
+            val open = min(1f, depthPos)
+            val rootAlpha = 1f - 0.5f * open
 
             val first = max(0, floor(catPos).toInt() - 1)
             val last = min(categories.size - 1, ceil(catPos).toInt() + 1)
             for (c in first..last) {
                 val prox = max(0f, 1f - abs(c - catPos))
                 if (prox <= 0.002f) continue
+                // An open sub column belongs to one category: the neighbouring
+                // ones leave the screen instead of standing next to it.
+                val columnAlpha = prox * rootAlpha * (if (c == catIndex) 1f else 1f - open)
+                if (columnAlpha <= 0.004f) continue
                 drawColumn(
                     canvas,
                     categories[c].items,
                     catItemPos[c],
-                    catItemIndex[c],
                     crossX + (c - catPos) * catSpacing,
-                    prox * rootAlpha,
+                    columnAlpha,
                     1f,
                     targetDepth == 0 && c == catIndex,
                     if (c == catIndex) depthPos else 0f
@@ -658,7 +662,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     canvas,
                     levels[li].items,
                     levels[li].pos,
-                    levels[li].index,
                     crossX + level * catSpacing,
                     alpha,
                     expand,
@@ -678,21 +681,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun drawCategoryIcons(canvas: Canvas) {
         val cache = glyphCache ?: return
-        val dim = 1f - 0.45f * min(1f, depthPos)
+        val open = min(1f, depthPos)
+        val dim = 1f - 0.45f * open
         val first = max(0, floor(catPos).toInt() - 4)
         val last = min(categories.size - 1, ceil(catPos).toInt() + 5)
         for (c in first..last) {
-            // Keep the current category at the cross point; opening a submenu
-            // moves the surrounding category icons out of its way to the right.
-            val submenuShift = if (c == catIndex) 0f else depthPos * catSpacing
-            val x = crossX + (c - catPos) * catSpacing + submenuShift + itemOffsetX
+            val x = crossX + (c - catPos) * catSpacing + itemOffsetX
             if (x < -catSpacing || x > width + catSpacing) continue
             val prox = max(0f, 1f - abs(c - catPos))
             // Tap control gives every category the same weight: no growing and
             // no halo, so nothing is singled out on the bar.
             val emphasis = if (tapMode) 1f else prox
             val size = catIconUn + (catIconSel - catIconUn) * emphasis
-            val alpha = (0.5f + 0.5f * emphasis) * dim
+            // An open sub column leaves its own category alone on the bar, the
+            // way the console does it: the rest of the bar simply goes away.
+            val alpha = (0.5f + 0.5f * emphasis) * dim * (if (c == catIndex) 1f else 1f - open)
+            if (alpha <= 0.004f) continue
 
             if (!tapMode && prox > 0.01f) {
                 drawGlow(canvas, x, barY, catIconSel * 2.4f, alpha * prox * 0.55f)
@@ -702,7 +706,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             dst.set(x - side / 2f, barY - side / 2f, x + side / 2f, barY + side / 2f)
             bitmapPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(bmp, null, dst, bitmapPaint)
-            if (tapMode) {
+            if (tapMode && alpha > 0.05f) {
                 categoryTargets.add(
                     HitTarget(
                         RectF(
@@ -715,9 +719,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     )
                 )
             }
-            if (allCategoryLabels || c == catIndex) {
+            // The name of the category goes with the rest of the bar: while a
+            // sub column is open only the icon it belongs to is left standing.
+            if ((allCategoryLabels || c == catIndex) && open < 0.996f) {
                 categoryLabelPaint.textSize = categoryLabelSize * (0.85f + 0.15f * emphasis)
-                categoryLabelPaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+                categoryLabelPaint.alpha =
+                    (alpha * (1f - open) * 255f).toInt().coerceIn(0, 255)
                 if (tapMode) {
                     applyLabelShadow(categoryLabelPaint)
                 } else {
@@ -740,7 +747,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         canvas: Canvas,
         items: List<XmbItem>,
         pos: Float,
-        index: Int,
         x: Float,
         alpha: Float,
         expand: Float,
@@ -768,6 +774,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         } else {
             0f
         }
+        // A column whose sub column is open stays where it is, to the left of
+        // its child; the names give way instead. The row the sub column grew
+        // out of and everything around it are left as a strip of icons, so the
+        // words on screen belong to the sub column alone.
+        val textFade = 1f - min(1f, submenuOpen)
         // Centre of the row sitting [d] slots away from the cross point. Rows
         // above the category bar are offset by one slot; the offset is spread
         // over the preceding movement so labels and icons never jump when a row
@@ -794,24 +805,19 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
             val item = items[i]
 
-            // The selected parent anchors its submenu. The other rows move aside
-            // so that the parent-to-child relationship remains visually clear.
-            // It has to be the selected row rather than the one the column
-            // happens to be passing over: a tap can open a submenu several rows
-            // away, and the column is still travelling towards it.
-            val isParent = submenuOpen > 0f && i == index &&
-                item.action is XmbAction.Submenu
-            val rowX = itemX + if (isParent) 0f else catSpacing * submenuOpen
-            val rowClipRight = if (active) width - 24f * scale else rowX + catSpacing - 14f * scale
+            val rowClipRight = if (active) width - 24f * scale else itemX + catSpacing - 14f * scale
 
             if (!tapMode && sel > 0.02f) {
-                drawGlow(canvas, rowX, y, itemIconSel * 2.6f, rowAlpha * sel * 0.5f)
+                drawGlow(canvas, itemX, y, itemIconSel * 2.6f, rowAlpha * sel * 0.5f)
             }
-            drawItemIcon(canvas, item, rowX, y, iconSize, rowAlpha * (0.75f + 0.25f * emphasis))
+            drawItemIcon(canvas, item, itemX, y, iconSize, rowAlpha * (0.75f + 0.25f * emphasis))
 
-            val labelX = rowX + textLeft
-            if (labelX < rowClipRight && textAlpha > 0.004f) {
-                drawItemText(canvas, item, labelX, y, rowClipRight, sel, emphasis, textAlpha, active)
+            val labelX = itemX + textLeft
+            if (labelX < rowClipRight && textAlpha * textFade > 0.004f) {
+                drawItemText(
+                    canvas, item, labelX, y, rowClipRight, sel, emphasis,
+                    textAlpha * textFade, active
+                )
             }
 
             // Only the column the user is actually in accepts taps; the columns
@@ -822,13 +828,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 itemTargets.add(
                     HitTarget(
                         RectF(
-                            rowX - itemIconSel * 0.9f,
+                            itemX - itemIconSel * 0.9f,
                             rowCenter(d - 0.5f),
                             rowClipRight,
                             rowCenter(d + 0.5f)
                         ),
                         i,
-                        rowX,
+                        itemX,
                         y
                     )
                 )
