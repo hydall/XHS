@@ -486,11 +486,25 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
+    /**
+     * The four numbers the layout is built from. This is read again on every
+     * resume, so an unchanged set has to be a no-op: laying the view out afresh
+     * throws the icon cache away, and every icon would visibly reload.
+     */
     fun setLayoutPreferences(textSize: Int, iconSize: Int, categoryOffset: Int, itemOffset: Int) {
-        textSizePreference = textSize.coerceIn(70, 140)
-        iconSizePreference = iconSize.coerceIn(70, 140)
-        categoryVerticalOffset = categoryOffset.coerceIn(-120, 120)
-        itemHorizontalOffset = itemOffset.coerceIn(-120, 120)
+        val text = textSize.coerceIn(70, 140)
+        val icon = iconSize.coerceIn(70, 140)
+        val category = categoryOffset.coerceIn(-120, 120)
+        val item = itemOffset.coerceIn(-120, 120)
+        if (text == textSizePreference && icon == iconSizePreference &&
+            category == categoryVerticalOffset && item == itemHorizontalOffset
+        ) {
+            return
+        }
+        textSizePreference = text
+        iconSizePreference = icon
+        categoryVerticalOffset = category
+        itemHorizontalOffset = item
         updateLayout()
         invalidate()
     }
@@ -650,11 +664,20 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         clockPaint.setShadowLayer(5f * scale, 0f, 2f * scale, 0x99000000.toInt())
 
-        glyphCache?.clear()
-        glyphCache = GlyphCache(context, (catIconSel * 1.1f).toInt().coerceAtLeast(24))
-        iconCache?.shutdown()
-        iconCache =
-            IconCache((itemIconSel * 1.35f).toInt().coerceAtLeast(24), appIconMode) { invalidate() }
+        // Both caches are only worth building again when what they hold would
+        // actually come out different. An icon cache thrown away and remade
+        // reloads every application icon, and that is seen as a blink.
+        val glyphSize = (catIconSel * 1.1f).toInt().coerceAtLeast(24)
+        if (glyphCache?.renderSize != glyphSize) {
+            glyphCache?.clear()
+            glyphCache = GlyphCache(context, glyphSize)
+        }
+        val iconSize = (itemIconSel * 1.35f).toInt().coerceAtLeast(24)
+        val icons = iconCache
+        if (icons == null || icons.sizePx != iconSize || icons.mode != appIconMode) {
+            icons?.shutdown()
+            iconCache = IconCache(iconSize, appIconMode) { invalidate() }
+        }
 
         // The label belongs to the category, so the column hangs below the
         // text and not below the icon it sits under.
@@ -685,7 +708,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        // The cache is dropped, not just stopped: its threads are gone, so it
+        // could never load anything again, and the layout has to build a new
+        // one rather than keep this one on the strength of its size.
         iconCache?.shutdown()
+        iconCache = null
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (iconCache == null) updateLayout()
     }
 
     // -------------------------------------------------------------- drawing

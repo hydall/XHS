@@ -160,6 +160,8 @@
     <string name="icon_search">Поиск</string>
 
     <!-- search -->
+    <string name="search_title">Поиск</string>
+    <string name="search_title_sub">Найти установленное приложение</string>
     <string name="search_hint">Поиск приложений</string>
     <string name="search_found">Найдено: %1$d</string>
     <string name="search_empty">Ничего не найдено</string>
