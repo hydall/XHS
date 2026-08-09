@@ -58,6 +58,7 @@ object Glyphs {
     const val SWIPE = "swipe"
     const val TOUCH = "touch"
     const val PLUS = "plus"
+    const val HASH = "hash"
 
     /**
      * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
@@ -453,6 +454,21 @@ object Glyphs {
                 p.lineTo(50f, 80f)
                 p.moveTo(20f, 50f)
                 p.lineTo(80f, 50f)
+                c.drawPath(p, stroke)
+            }
+
+            HASH -> {
+                stroke.strokeWidth = 9f
+                val p = Path()
+                // The two uprights lean, the way the character does.
+                p.moveTo(42f, 16f)
+                p.lineTo(32f, 84f)
+                p.moveTo(72f, 16f)
+                p.lineTo(62f, 84f)
+                p.moveTo(18f, 38f)
+                p.lineTo(86f, 38f)
+                p.moveTo(14f, 62f)
+                p.lineTo(82f, 62f)
                 c.drawPath(p, stroke)
             }
 

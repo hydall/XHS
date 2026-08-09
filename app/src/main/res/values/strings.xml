@@ -33,6 +33,7 @@
     <string name="th_control">Control Mode</string>
     <string name="th_categories">Categories</string>
     <string name="th_category_labels">Category Labels</string>
+    <string name="th_index_bar">Alphabet Index</string>
     <string name="th_background">Background</string>
     <string name="th_wallpaper_dim">Dimming</string>
     <string name="th_wallpaper_blur">Blur</string>

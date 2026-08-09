@@ -96,6 +96,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit()
             .putInt(K_CATEGORY_LABELS, v.coerceIn(LABELS_CURRENT, LABELS_ALL)).apply()
 
+    /**
+     * The strip of initials down the right edge of a long application list.
+     * Off unless asked for: the bar is a jump list, not part of the cross.
+     */
+    var indexBar: Boolean
+        get() = sp.getBoolean(K_INDEX_BAR, false)
+        set(v) = sp.edit().putBoolean(K_INDEX_BAR, v).apply()
+
     /** 0 = the PS3 columns, 1 = Settings, the user's own columns and All applications. */
     var categoryMode: Int
         get() = sp.getInt(K_CATEGORY_MODE, CATEGORY_STANDARD)
@@ -225,6 +233,7 @@ class Prefs(context: Context) {
         const val K_CONTROL_MODE = "control_mode"
         const val K_CATEGORY_MODE = "category_mode"
         const val K_CATEGORY_LABELS = "category_labels"
+        const val K_INDEX_BAR = "index_bar"
         const val K_CUSTOM_CATEGORIES = "custom_categories"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"

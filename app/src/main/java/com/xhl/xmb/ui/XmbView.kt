@@ -38,6 +38,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -80,6 +81,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         private const val AXIS_Y = 2
 
         private const val ELLIPSIS = "…"
+
+        /**
+         * Below this the flick is just the end of a drag and the column stops
+         * where the finger left it; above it the column is thrown.
+         */
+        private const val FLING_MIN = 1_100f
+
+        /** How long a thrown column stays willing to be thrown again, harder. */
+        private const val FLING_STREAK_WINDOW = 700L
     }
 
     var callbacks: Callbacks? = null
@@ -166,6 +176,35 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             invalidate()
         }
 
+    /**
+     * The alphabet strip down the right edge.
+     *
+     * A jump list over a long column of applications: one entry per initial the
+     * column actually uses, everything that does not start with a letter
+     * gathered under a single hash at the top. Off unless it is asked for.
+     */
+    var indexBar: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            indexScrubbing = false
+            indexInset = 0f
+            invalidate()
+        }
+
+    /** One entry of the strip: what is written, and the row it jumps to. */
+    private class IndexEntry(val label: String, val hash: Boolean, val itemIndex: Int)
+
+    private val indexEntries = ArrayList<IndexEntry>(28)
+    /** The column the entries were read off, so they are only read once. */
+    private var indexSource: List<XmbItem>? = null
+    private val indexBounds = RectF()
+    private var indexScrubbing = false
+    /** The entry the finger is on, so running down the strip is heard once a letter. */
+    private var indexAt = -1
+    /** What the strip takes off the right edge, so no label runs under it. */
+    private var indexInset = 0f
+
     // --------------------------------------------------------------- layout
 
     private var scale = 1f
@@ -235,6 +274,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
     }
+    private val indexPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+    }
     private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = uiTypeface ?: Typeface.create("sans-serif-light", Typeface.NORMAL)
         color = Color.WHITE
@@ -291,19 +335,44 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     // ---------------------------------------------------------------- input
 
     private var axis = AXIS_NONE
+    /** How far the finger has travelled since it went down, along each axis. */
     private var accX = 0f
     private var accY = 0f
-    private var verticalScrollSteps = 0
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+    /**
+     * A gesture that carries the bar rather than nudging it.
+     *
+     * While it lasts the column is drawn at [dragAnchor] plus however far the
+     * finger has moved, measured in rows: the list travels exactly as far as the
+     * finger does, and the cursor is simply whichever row that leaves on the
+     * cross point. The gesture is only a drag where dragging means something —
+     * a sideways swipe inside a sub column is a step back out, not a bar to be
+     * pulled along — so [dragging] is what tells the two apart.
+     */
+    private var dragging = false
+    private var dragAnchor = 0f
+
     private var inertialSteps = 0
     private var inertialDirection = 0
+    private var inertialDelay = 0L
+    /** Flicks in a row, each one throwing the column further than the last. */
+    private var flingStreak = 0
+    private var flingStamp = 0L
     private var editingSlider: XmbAction.Slider? = null
     private val inertialScroll = object : Runnable {
         override fun run() {
             if (inertialSteps <= 0) return
-            moveVertical(inertialDirection)
+            // The end of the list ends the throw; there is nothing left to coast into.
+            if (!moveVertical(inertialDirection)) {
+                inertialSteps = 0
+                return
+            }
             inertialSteps--
-            if (inertialSteps > 0) postDelayed(this, 55L)
+            if (inertialSteps > 0) {
+                inertialDelay = min(90L, inertialDelay + 4L)
+                postDelayed(this, inertialDelay)
+            }
         }
     }
 
@@ -315,7 +384,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             axis = AXIS_NONE
             accX = 0f
             accY = 0f
-            verticalScrollSteps = 0
+            dragging = false
             return true
         }
 
@@ -331,6 +400,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 val dy = abs(e2.y - start.y)
                 if (max(dx, dy) < touchSlop) return true
                 axis = if (dx > dy) AXIS_X else AXIS_Y
+                beginDrag()
             }
             if (axis == AXIS_X) {
                 if (editingSlider != null) {
@@ -338,31 +408,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     return true
                 }
                 accX += distanceX
-                val step = catSpacing * 0.42f
-                if (step > 0f) {
-                    while (accX >= step) {
-                        accX -= step
-                        moveHorizontal(1)
-                    }
-                    while (accX <= -step) {
-                        accX += step
-                        moveHorizontal(-1)
-                    }
-                }
+                if (dragging) dragBar() else stepBar()
             } else {
                 accY += distanceY
-                if (itemSpacing > 0f) {
-                    while (accY >= verticalSwipeStep()) {
-                        accY -= verticalSwipeStep()
-                        moveVertical(1)
-                        verticalScrollSteps++
-                    }
-                    while (accY <= -verticalSwipeStep()) {
-                        accY += verticalSwipeStep()
-                        moveVertical(-1)
-                        verticalScrollSteps++
-                    }
-                }
+                if (dragging) dragColumn()
             }
             return true
         }
@@ -373,16 +422,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             velocityX: Float,
             velocityY: Float
         ): Boolean {
-            if (axis == AXIS_Y) {
-                val extra = ((abs(velocityY) - 1100f) / 900f).toInt().coerceIn(0, 6)
-                if (extra > 0) {
-                    inertialSteps = extra
-                    inertialDirection = if (velocityY < 0) 1 else -1
-                    postDelayed(inertialScroll, 55L)
-                }
-                return true
-            }
-            return false
+            // Only a column being dragged can be thrown: a sideways swipe is a
+            // move of its own, and a locked column has nowhere to go.
+            if (axis != AXIS_Y || !dragging) return false
+            flingColumn(velocityY)
+            return true
         }
 
         // With swipe control a tap anywhere on the screen opens whatever sits on
@@ -749,19 +793,31 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val step = dt.coerceIn(0f, 0.05f)
         var animating = false
 
-        val nextCatPos = approach(catPos, catIndex.toFloat(), step, 13f)
-        if (nextCatPos != catPos) animating = true
-        catPos = nextCatPos
+        // A column held by a finger is not animated at all: it is exactly where
+        // the finger put it, and it only settles once the finger has gone.
+        val heldColumn = if (dragging && axis == AXIS_Y && !searchOpen) targetDepth else -1
+        val heldSearch = dragging && axis == AXIS_Y && searchOpen
+        if (!(dragging && axis == AXIS_X)) {
+            val nextCatPos = approach(catPos, catIndex.toFloat(), step, 13f)
+            if (nextCatPos != catPos) animating = true
+            catPos = nextCatPos
+        }
 
         for (i in catItemPos.indices) {
-            val next = approach(catItemPos[i], catItemIndex[i].toFloat(), step, 16f)
+            if (heldColumn == 0 && i == catIndex) continue
+            val target = columnTarget(
+                categories.getOrNull(i)?.items ?: emptyList(),
+                catItemIndex.getOrElse(i) { 0 }
+            )
+            val next = approach(catItemPos[i], target, step, 16f)
             if (next != catItemPos[i]) {
                 catItemPos[i] = next
                 animating = true
             }
         }
-        for (level in levels) {
-            val next = approach(level.pos, level.index.toFloat(), step, 16f)
+        for ((li, level) in levels.withIndex()) {
+            if (heldColumn == li + 1) continue
+            val next = approach(level.pos, columnTarget(level.items, level.index), step, 16f)
             if (next != level.pos) {
                 level.pos = next
                 animating = true
@@ -778,10 +834,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (nextSearch != searchOpenPos) animating = true
         searchOpenPos = nextSearch
 
-        val nextSearchItem = approach(searchItemPos, searchIndex.toFloat(), step, 16f)
-        if (nextSearchItem != searchItemPos) {
-            searchItemPos = nextSearchItem
-            animating = true
+        if (!heldSearch) {
+            val target = columnTarget(searchItems, searchIndex)
+            val nextSearchItem = approach(searchItemPos, target, step, 16f)
+            if (nextSearchItem != searchItemPos) {
+                searchItemPos = nextSearchItem
+                animating = true
+            }
         }
 
         marqueeRunning = false
@@ -794,6 +853,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // The menu and the search share the screen for the length of one fold.
         val searchFade = searchOpenPos
         val menuFade = 1f - searchFade
+
+        // Measured before the columns are drawn, so no name runs under the strip,
+        // and drawn after the clock, which owns the corner it starts below.
+        val showIndex = indexBarShown()
+        indexInset = if (showIndex) indexBarWidth() else 0f
 
         if (categories.isNotEmpty() && menuFade > 0.004f) {
             val open = min(1f, depthPos)
@@ -849,6 +913,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         if (showClock) drawClock(canvas) else clockBounds.setEmpty()
 
+        if (showIndex) drawIndexBar(canvas) else indexBounds.setEmpty()
+
         if (animating || marqueeRunning || selectionGlowRunning || searchCaretRunning) {
             postInvalidateOnAnimation()
         }
@@ -887,7 +953,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         canvas.drawBitmap(bmp, null, dst, bitmapPaint)
 
         val left = x + textLeft
-        val right = width - 24f * scale - insetRight
+        val right = width - 24f * scale - insetRight - indexInset
         if (right <= left) return
 
         val typed = searchQuery.isNotEmpty()
@@ -1073,7 +1139,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // whatever the display keeps for itself there, so a folded name is
             // measured against the width it is really given.
             val rowClipRight =
-                if (active) width - 24f * scale - insetRight
+                if (active) width - 24f * scale - insetRight - indexInset
                 else itemX + catSpacing - 14f * scale
 
             if (!tapMode && sel > 0.02f) {
@@ -1489,6 +1555,172 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         clockPanelEdgePaint.clearShadowLayer()
     }
 
+    // ----------------------------------------------------------- index strip
+
+    /**
+     * The initials the column actually uses, in the order it uses them, with
+     * everything that does not start with a letter — digits, brackets, anything
+     * — gathered under one hash at the very top of the strip.
+     *
+     * The list is kept until the column is replaced, so this only reads the
+     * labels once per menu rather than once per frame.
+     */
+    private fun indexEntriesFor(items: List<XmbItem>): List<IndexEntry> {
+        if (indexSource === items) return indexEntries
+        indexSource = items
+        indexEntries.clear()
+        var hashAt = -1
+        for ((i, item) in items.withIndex()) {
+            val first = item.label.trimStart().firstOrNull() ?: continue
+            if (first.isLetter()) {
+                val letter = first.uppercaseChar().toString()
+                if (indexEntries.none { it.label == letter }) {
+                    indexEntries.add(IndexEntry(letter, false, i))
+                }
+            } else if (hashAt < 0) {
+                hashAt = i
+            }
+        }
+        if (hashAt >= 0) indexEntries.add(0, IndexEntry("#", true, hashAt))
+        return indexEntries
+    }
+
+    /**
+     * Whether the strip is worth drawing at all: it belongs to a list of
+     * applications too long for the screen. There is nothing to jump around in a
+     * settings column, and nothing to jump to in a list already all in view.
+     */
+    private fun indexBarShown(): Boolean {
+        if (!indexBar || width <= 0 || itemSpacing <= 0f) return false
+        // What the search found is ordered by how well it matches, not by name,
+        // so there is no alphabet to run down there.
+        if (searchOpen || searchOpenPos > 0.004f) return false
+        val items = activeItems()
+        if (items.size <= visibleRows()) return false
+        if (items.count { it.packageName != null } * 2 < items.size) return false
+        return indexEntriesFor(items).size >= 2
+    }
+
+    private fun indexBarWidth(): Float = 34f * scale
+
+    private fun drawIndexBar(canvas: Canvas) {
+        val entries = indexEntriesFor(activeItems())
+        if (entries.isEmpty()) {
+            indexBounds.setEmpty()
+            return
+        }
+        val right = width - insetRight - 4f * scale
+        val centerX = right - indexBarWidth() / 2f
+        // The clock owns its corner: the strip starts under whatever it drew.
+        val top = max(
+            insetTop + 16f * scale,
+            if (clockBounds.isEmpty) 0f else clockBounds.bottom + 6f * scale
+        )
+        val room = height - insetBottom - 16f * scale - top
+        if (room <= 0f) {
+            indexBounds.setEmpty()
+            return
+        }
+        val spacing = min(30f * scale, room / entries.size)
+        val total = spacing * entries.size
+        val start = top + (room - total) / 2f
+        indexBounds.set(right - indexBarWidth(), start, right, start + total)
+
+        val current = currentIndexEntry(entries)
+        for ((i, entry) in entries.withIndex()) {
+            val cy = start + spacing * (i + 0.5f)
+            val on = i == current
+            if (on) {
+                swatchPaint.color = Color.WHITE
+                swatchPaint.alpha = if (indexScrubbing) 70 else 40
+                canvas.drawCircle(centerX, cy, spacing * 0.5f, swatchPaint)
+            }
+            val alpha = if (on) 255 else 130
+            if (entry.hash) {
+                val cache = glyphCache ?: continue
+                val side = spacing * (if (on) 0.84f else 0.72f) * cache.overscan
+                dst.set(centerX - side / 2f, cy - side / 2f, centerX + side / 2f, cy + side / 2f)
+                bitmapPaint.alpha = alpha
+                canvas.drawBitmap(cache.get(Glyphs.HASH), null, dst, bitmapPaint)
+            } else {
+                indexPaint.textSize = spacing * (if (on) 0.80f else 0.68f)
+                indexPaint.alpha = alpha
+                applyLabelShadow(indexPaint)
+                canvas.drawText(entry.label, centerX, cy + indexPaint.textSize * 0.36f, indexPaint)
+            }
+        }
+    }
+
+    /** The entry the cursor sits inside, so the strip shows where the list is. */
+    private fun currentIndexEntry(entries: List<IndexEntry>): Int {
+        val index = activeIndex()
+        var found = 0
+        for ((i, entry) in entries.withIndex()) {
+            if (entry.itemIndex <= index) found = i
+        }
+        return found
+    }
+
+    /**
+     * True when the strip took the gesture — the whole of it, from the touch
+     * that landed on it to the release. The column must jump from letter to
+     * letter here, not scroll along under the finger.
+     */
+    private fun handleIndexBarTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (indexBounds.isEmpty || !indexBarShown()) return false
+                val grab = 14f * scale
+                if (event.x < indexBounds.left - grab ||
+                    event.y < indexBounds.top - grab ||
+                    event.y > indexBounds.bottom + grab
+                ) {
+                    return false
+                }
+                removeCallbacks(inertialScroll)
+                inertialSteps = 0
+                indexScrubbing = true
+                indexAt = -1
+                scrubIndex(event.y)
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> if (indexScrubbing) {
+                scrubIndex(event.y)
+                return true
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (indexScrubbing) {
+                indexScrubbing = false
+                invalidate()
+                return true
+            }
+        }
+        return indexScrubbing
+    }
+
+    /** Puts the column on the group the finger is on, without travelling there. */
+    private fun scrubIndex(y: Float) {
+        stopEditingSlider()
+        val entries = indexEntriesFor(activeItems())
+        if (entries.isEmpty() || indexBounds.height() <= 0f) return
+        val spacing = indexBounds.height() / entries.size
+        val at = floor((y - indexBounds.top) / spacing).toInt().coerceIn(0, entries.size - 1)
+        if (at == indexAt) return
+        indexAt = at
+        val target = entries[at].itemIndex
+        if (target != activeIndex()) {
+            setActiveIndex(target)
+            // A jump is a jump: the column arrives at the letter instead of
+            // scrolling past everything between here and it.
+            setActivePos(target.toFloat())
+            callbacks?.onSound(SOUND_MOVE)
+            haptic()
+            resetMarquee()
+        }
+        invalidate()
+    }
+
     /**
      * Where the column [level] slots to the right of the root one stands.
      *
@@ -1505,7 +1737,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (depthPos <= 0f) return 0f
         // What the open column needs to the right of its icons: its names.
         val room = textLeft + 260f * scale
-        val limit = max(crossX * 0.35f, width - insetRight - room)
+        val limit = max(crossX * 0.35f, width - insetRight - indexInset - room)
         return min(0f, limit - (crossX + depthPos * catSpacing))
     }
 
@@ -1530,6 +1762,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     // ---------------------------------------------------------------- input
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // The alphabet strip is touched, not swiped over: it takes the whole
+        // gesture so that running a finger down it jumps rather than scrolls.
+        if (handleIndexBarTouch(event)) return true
         gesture.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP ||
             event.actionMasked == MotionEvent.ACTION_CANCEL
@@ -1537,9 +1772,115 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             axis = AXIS_NONE
             accX = 0f
             accY = 0f
-            verticalScrollSteps = 0
+            // The column stops following the finger and settles on the row it
+            // was left nearest to; the animation in onDraw does the settling.
+            dragging = false
+            invalidate()
         }
         return true
+    }
+
+    /**
+     * Decides what the gesture just recognised actually is.
+     *
+     * Everything that is a scroll becomes a drag, so the bar tracks the finger;
+     * everything else is left to the stepping code, which reads a swipe as one
+     * move regardless of how far it went.
+     */
+    private fun beginDrag() {
+        dragging = false
+        if (axis == AXIS_X) {
+            // Sideways there is only something to drag on the root bar. In a sub
+            // column, in the search or on a slider, the swipe means something
+            // else entirely and must not move the bar at all.
+            if (editingSlider != null || searchOpen || targetDepth > 0) return
+            if (categories.size < 2 || catSpacing <= 0f) return
+            dragAnchor = catPos
+        } else {
+            // A vertical swipe leaves a slider behind, and leaving it reads the
+            // menu again, so this happens before the column is measured.
+            stopEditingSlider()
+            if (itemSpacing <= 0f) return
+            val items = activeItems()
+            if (items.size < 2 || columnPinned(items.size)) return
+            dragAnchor = activePos()
+        }
+        dragging = true
+    }
+
+    /** The category bar under the finger, one row of icons pulled sideways. */
+    private fun dragBar() {
+        if (categories.isEmpty() || catSpacing <= 0f) return
+        catPos = (dragAnchor + accX / catSpacing).coerceIn(0f, categories.size - 1f)
+        val next = catPos.roundToInt().coerceIn(0, categories.size - 1)
+        if (next != catIndex) {
+            catIndex = next
+            callbacks?.onSound(SOUND_MOVE)
+            haptic()
+            resetMarquee()
+        }
+        invalidate()
+    }
+
+    /** The column under the finger, moving row for row with it. */
+    private fun dragColumn() {
+        if (itemSpacing <= 0f) return
+        val items = activeItems()
+        if (items.isEmpty()) return
+        val pos = (dragAnchor + accY / itemSpacing).coerceIn(0f, items.size - 1f)
+        setActivePos(pos)
+        val next = pos.roundToInt().coerceIn(0, items.size - 1)
+        val current = activeIndex()
+        if (next != current) {
+            setActiveIndex(next)
+            callbacks?.onSound(if (next > current) SOUND_MOVE_DOWN else SOUND_MOVE)
+            haptic()
+            resetMarquee()
+        }
+        invalidate()
+    }
+
+    /** One swipe, one category: the sideways gestures that are not drags. */
+    private fun stepBar() {
+        val step = catSpacing * 0.42f
+        if (step <= 0f) return
+        while (accX >= step) {
+            accX -= step
+            moveHorizontal(1)
+        }
+        while (accX <= -step) {
+            accX += step
+            moveHorizontal(-1)
+        }
+    }
+
+    /**
+     * Extra travel for a flick, on top of the rows the finger itself covered.
+     *
+     * A gentle release adds nothing at all — the list stays where it was let go
+     * of. A flick throws it, and flicking again while the last throw is still
+     * fresh throws it harder, which is how a list of two hundred applications is
+     * crossed in a few strokes instead of a few dozen.
+     */
+    private fun flingColumn(velocityY: Float) {
+        val speed = abs(velocityY)
+        val now = SystemClock.uptimeMillis()
+        if (speed < FLING_MIN) {
+            flingStreak = 0
+            return
+        }
+        val direction = if (velocityY < 0) 1 else -1
+        flingStreak = if (now - flingStamp < FLING_STREAK_WINDOW && direction == inertialDirection) {
+            min(flingStreak + 1, 4)
+        } else {
+            0
+        }
+        flingStamp = now
+        inertialDirection = direction
+        val rows = (speed - FLING_MIN) / 620f
+        inertialSteps = (rows * (1f + flingStreak)).toInt().coerceIn(1, 60)
+        inertialDelay = (52L - flingStreak * 8L).coerceAtLeast(16L)
+        postDelayed(inertialScroll, inertialDelay)
     }
 
     private fun activeItems(): List<XmbItem> = when {
@@ -1548,11 +1889,26 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         else -> levels.getOrNull(targetDepth - 1)?.items ?: emptyList()
     }
 
-    /** The first step is deliberate; sustained scrolling accelerates progressively. */
-    private fun verticalSwipeStep(): Float {
-        val fraction = (0.58f / (1f + verticalScrollSteps * 0.32f)).coerceAtLeast(0.18f)
-        return itemSpacing * fraction
+    /** Rows the screen has room for, counting the one on the cross point. */
+    private fun visibleRows(): Int {
+        if (itemSpacing <= 0f || height <= 0) return 0
+        val room = height - insetBottom - 46f * scale - selY
+        if (room < 0f) return 1
+        return floor(room / itemSpacing).toInt() + 1
     }
+
+    /**
+     * True when a column is not to be scrolled at all.
+     *
+     * With tap control a list that already fits under its category icon has
+     * nothing to scroll to: every row can be reached by touching it, so the
+     * column simply stays where it is instead of sliding under the finger.
+     */
+    private fun columnPinned(size: Int): Boolean = tapMode && size in 1..visibleRows()
+
+    /** Where a column settles: on its cursor, or on its first row when pinned. */
+    private fun columnTarget(items: List<XmbItem>, index: Int): Float =
+        if (columnPinned(items.size)) 0f else index.toFloat()
 
     private fun activeIndex(): Int = when {
         searchOpen -> searchIndex
@@ -1568,18 +1924,35 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     }
 
-    private fun moveVertical(delta: Int) {
+    /** Where the active column stands right now, cursor rows included. */
+    private fun activePos(): Float = when {
+        searchOpen -> searchItemPos
+        targetDepth == 0 -> catItemPos.getOrNull(catIndex) ?: 0f
+        else -> levels.getOrNull(targetDepth - 1)?.pos ?: 0f
+    }
+
+    private fun setActivePos(pos: Float) {
+        when {
+            searchOpen -> searchItemPos = pos
+            targetDepth == 0 -> if (catIndex in catItemPos.indices) catItemPos[catIndex] = pos
+            else -> levels.getOrNull(targetDepth - 1)?.pos = pos
+        }
+    }
+
+    /** False when the cursor was already at that end of the column. */
+    private fun moveVertical(delta: Int): Boolean {
         stopEditingSlider()
         val items = activeItems()
-        if (items.isEmpty()) return
+        if (items.isEmpty()) return false
         val current = activeIndex()
         val next = (current + delta).coerceIn(0, items.size - 1)
-        if (next == current) return
+        if (next == current) return false
         setActiveIndex(next)
         callbacks?.onSound(if (delta > 0) SOUND_MOVE_DOWN else SOUND_MOVE)
         haptic()
         resetMarquee()
         invalidate()
+        return true
     }
 
     private fun moveHorizontal(delta: Int) {
