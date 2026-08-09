@@ -49,11 +49,15 @@ object Glyphs {
     const val GEAR = "gear"
     const val SEARCH = "search"
     const val BACK = "back"
+    const val FORWARD = "forward"
+    const val UP = "up"
+    const val DOWN = "down"
     const val TOGGLE_ON = "toggle_on"
     const val TOGGLE_OFF = "toggle_off"
     const val SCREEN_FULL = "screen_full"
     const val SWIPE = "swipe"
     const val TOUCH = "touch"
+    const val PLUS = "plus"
 
     /**
      * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
@@ -380,6 +384,33 @@ object Glyphs {
                 c.drawPath(p, stroke)
             }
 
+            FORWARD -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(38f, 24f)
+                p.lineTo(64f, 50f)
+                p.lineTo(38f, 76f)
+                c.drawPath(p, stroke)
+            }
+
+            UP -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(24f, 62f)
+                p.lineTo(50f, 36f)
+                p.lineTo(76f, 62f)
+                c.drawPath(p, stroke)
+            }
+
+            DOWN -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(24f, 38f)
+                p.lineTo(50f, 64f)
+                p.lineTo(76f, 38f)
+                c.drawPath(p, stroke)
+            }
+
             SWIPE -> {
                 stroke.strokeWidth = 7f
                 val shafts = Path()
@@ -413,6 +444,16 @@ object Glyphs {
                 c.drawArc(RectF(24f, 24f, 76f, 76f), 125f, 110f, false, stroke)
                 c.drawArc(RectF(8f, 8f, 92f, 92f), -45f, 90f, false, stroke)
                 c.drawArc(RectF(8f, 8f, 92f, 92f), 135f, 90f, false, stroke)
+            }
+
+            PLUS -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(50f, 20f)
+                p.lineTo(50f, 80f)
+                p.moveTo(20f, 50f)
+                p.lineTo(80f, 50f)
+                c.drawPath(p, stroke)
             }
 
             TOGGLE_ON, TOGGLE_OFF -> {

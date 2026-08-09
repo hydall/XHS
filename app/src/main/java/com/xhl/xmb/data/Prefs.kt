@@ -3,6 +3,7 @@ package com.xhl.xmb.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.xhl.xmb.theme.XmbThemes
+import com.xhl.xmb.ui.Glyphs
 
 class Prefs(context: Context) {
 
@@ -68,6 +69,73 @@ class Prefs(context: Context) {
         get() = sp.getInt(K_CONTROL_MODE, CONTROL_SWIPE).coerceIn(CONTROL_SWIPE, CONTROL_TAP)
         set(v) = sp.edit().putInt(K_CONTROL_MODE, v.coerceIn(CONTROL_SWIPE, CONTROL_TAP)).apply()
 
+    /** 0 = the PS3 columns, 1 = Settings, the user's own columns and All applications. */
+    var categoryMode: Int
+        get() = sp.getInt(K_CATEGORY_MODE, CATEGORY_STANDARD)
+            .coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)
+        set(v) = sp.edit()
+            .putInt(K_CATEGORY_MODE, v.coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)).apply()
+
+    /** The columns built in Settings, in the order they appear on the bar. */
+    var customCategories: List<CustomCategory>
+        get() = CustomCategory.parse(sp.getString(K_CUSTOM_CATEGORIES, null))
+        set(v) = sp.edit().putString(K_CUSTOM_CATEGORIES, CustomCategory.encode(v)).apply()
+
+    fun customCategory(id: String): CustomCategory? = customCategories.firstOrNull { it.id == id }
+
+    fun addCustomCategory(name: String, glyph: String = Glyphs.FOLDER) {
+        val id = "c" + System.currentTimeMillis().toString(36)
+        customCategories = customCategories + CustomCategory(id, name, glyph, emptyList())
+    }
+
+    fun removeCustomCategory(id: String) {
+        customCategories = customCategories.filter { it.id != id }
+    }
+
+    private fun updateCustomCategory(id: String, edit: (CustomCategory) -> CustomCategory) {
+        customCategories = customCategories.map { if (it.id == id) edit(it) else it }
+    }
+
+    fun renameCustomCategory(id: String, name: String) = updateCustomCategory(id) { it.withName(name) }
+
+    fun setCustomCategoryGlyph(id: String, glyph: String) =
+        updateCustomCategory(id) { it.withGlyph(glyph) }
+
+    /** Assigns the package to the column, or takes it back out of it. */
+    fun toggleCustomCategoryApp(id: String, packageName: String) =
+        updateCustomCategory(id) { it.toggle(packageName) }
+
+    /** Moves the column [delta] places along the bar. */
+    fun moveCustomCategory(id: String, delta: Int) {
+        val list = ArrayList(customCategories)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        moveCustomCategoryTo(list, from, from + delta)
+    }
+
+    /** Moves the column to one end of the bar. */
+    fun moveCustomCategoryToEdge(id: String, toStart: Boolean) {
+        val list = ArrayList(customCategories)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        moveCustomCategoryTo(list, from, if (toStart) 0 else list.size - 1)
+    }
+
+    private fun moveCustomCategoryTo(list: ArrayList<CustomCategory>, from: Int, index: Int) {
+        val to = index.coerceIn(0, list.size - 1)
+        if (to == from) return
+        list.add(to, list.removeAt(from))
+        customCategories = list
+    }
+
+    fun moveCustomCategoryApp(id: String, packageName: String, delta: Int) =
+        updateCustomCategory(id) { it.move(packageName, delta) }
+
+    fun moveCustomCategoryAppToEdge(id: String, packageName: String, toStart: Boolean) =
+        updateCustomCategory(id) {
+            it.moveTo(packageName, if (toStart) 0 else it.packages.size - 1)
+        }
+
     /** 0 = wide, 1 = round, 2 = square, 3 = rounded. */
     var appIconMode: Int
         get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
@@ -125,12 +193,17 @@ class Prefs(context: Context) {
         const val K_TEXT_SIZE = "text_size"
         const val K_ICON_SIZE = "icon_size"
         const val K_CONTROL_MODE = "control_mode"
+        const val K_CATEGORY_MODE = "category_mode"
+        const val K_CUSTOM_CATEGORIES = "custom_categories"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
         const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
 
         const val CONTROL_SWIPE = 0
         const val CONTROL_TAP = 1
+
+        const val CATEGORY_STANDARD = 0
+        const val CATEGORY_CUSTOM = 1
 
         const val APP_ICON_TV = 0
         const val APP_ICON_ROUND = 1
