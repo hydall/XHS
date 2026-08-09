@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.text.Editable
@@ -75,12 +76,16 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     /** Background mode, dimming and blur rolled into one, to spot a real change. */
     private var backgroundState = -1
 
-    /**
-     * True between [onResume] and [onPause], so the wave is only run then —
-     * and so a Home arriving now is known to have been asked for while the
-     * launcher was already the thing on screen.
-     */
+    /** True between [onResume] and [onPause], so the wave is only run then. */
     private var resumed = false
+
+    /**
+     * When the launcher last went out of sight, or 0 while it has not been
+     * away since it was last on screen. This is what tells a Home that brings
+     * the launcher back from an application from one asked for while it was
+     * already the thing on screen.
+     */
+    private var awaySince = 0L
 
     private val reload = Runnable { loadMenu(false) }
 
@@ -192,6 +197,15 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onStop() {
         super.onStop()
+        // Out of sight: whatever the user does next, the Home that brings the
+        // launcher back is the one that only folds the columns.
+        awaySince = SystemClock.uptimeMillis()
+        // Whatever was searched for has been opened (or something else has):
+        // coming back home starts from the bar again, keyboard away. This is
+        // left until the launcher has really gone — a pause is also what the
+        // system does to it for the length of the Home animation, and closing
+        // there would take the search away the moment it was asked for.
+        xmb.closeSearch(false)
         try {
             unregisterReceiver(packageReceiver)
         } catch (t: Throwable) {
@@ -202,6 +216,12 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // Back on screen: from here on Home is being asked for from the
+        // launcher. Cleared behind the current message rather than in it,
+        // because the Home that brought the launcher back is delivered in the
+        // same transaction as this resume, and either one may run first; this
+        // way the intent always reads the flag as it was before coming back.
+        main.post { awaySince = 0L }
         applyTheme()
         // Whether the platform is willing to blur can change while we are away
         // (battery saver turns it off), so the background is laid out afresh.
@@ -218,9 +238,6 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         super.onPause()
         resumed = false
         wave.onPause()
-        // Whatever was searched for has been opened (or something else has):
-        // coming back home starts from the bar again, keyboard away.
-        xmb.closeSearch(false)
         main.removeCallbacks(clockTick)
     }
 
@@ -241,19 +258,30 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      * something else is wanted — so the search over everything installed opens.
      * Asking once more closes it again.
      *
-     * Telling the two apart is the same test AOSP's own launcher makes: the
-     * launcher has to be the thing running and holding the focus, and the
-     * intent must not be the one the system sends when it fetches the launcher
-     * back from behind an application.
+     * The two are told apart by [awaySince], and not by whether the launcher
+     * happens to be resumed and focused at this instant: the system pauses it
+     * for the length of the Home animation, and the intent lands in the middle
+     * of that, so anything measured now describes the animation rather than
+     * where the user came from. Having been out of sight is what an application
+     * leaves behind, and that is what is asked about.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val broughtToFront =
-            intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0
-        val alreadyHome = resumed && hasWindowFocus() && !broughtToFront
+        val alreadyHome = !cameBackFromAnApp()
         if (xmb.closeSearch()) return
         val folded = xmb.resetToRoot()
         if (!folded && alreadyHome) xmb.openSearch()
+    }
+
+    /**
+     * Whether this Home is the one fetching the launcher back from somewhere
+     * else. A stretch out of sight too short to have been an application is
+     * not counted: that is the system taking the launcher through a transition,
+     * not the user having been away.
+     */
+    private fun cameBackFromAnApp(): Boolean {
+        if (awaySince == 0L) return false
+        return SystemClock.uptimeMillis() - awaySince > AWAY_GRACE_MS
     }
 
     @Suppress("DEPRECATION")
@@ -611,6 +639,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.rebuild()
     }
 
+    override fun openSearch() {
+        xmb.openSearch()
+    }
+
     override fun createCustomCategory() {
         askForName(R.string.cc_new, "") { name ->
             prefs.addCustomCategory(name)
@@ -699,6 +731,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private companion object {
         /** Strongest wallpaper blur the window is asked for, in dp. */
         const val MAX_BLUR_DP = 40f
+
+        /** Shorter than this out of sight is a transition, not a visit to an app. */
+        const val AWAY_GRACE_MS = 700L
 
         /** Tried in order when nothing answers the alarm intent. */
         val CLOCK_PACKAGES = listOf(

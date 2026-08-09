@@ -36,6 +36,8 @@ class MenuBuilder(
         fun onAppIconModeChanged()
         /** The bar has to be rebuilt: a column was added, edited or removed. */
         fun onCustomCategoriesChanged()
+        /** Opens the search over everything installed, as the second Home does. */
+        fun openSearch()
         fun createCustomCategory()
         fun renameCustomCategory(id: String, currentName: String)
         fun deleteCustomCategory(id: String, name: String)
@@ -191,6 +193,16 @@ class MenuBuilder(
     )
 
     private fun settingsItems(): List<XmbItem> = listOf(
+        // The same search the second Home opens, for reaching it by hand.
+        XmbItem(
+            id = "st_search",
+            label = s(R.string.search_title),
+            sub = s(R.string.search_title_sub),
+            glyph = Glyphs.SEARCH,
+            // Not a Command: this opens something instead of changing a value,
+            // so the menu is not read again behind it and it keeps one sound.
+            action = XmbAction.Launch { host.openSearch() }
+        ),
         XmbItem(
             id = "st_theme",
             label = s(R.string.st_theme),

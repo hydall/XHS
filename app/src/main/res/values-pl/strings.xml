@@ -131,6 +131,8 @@
     <string name="icon_lock">Kłódka</string>
     <string name="icon_power">Zasilanie</string>
     <string name="icon_search">Szukaj</string>
+    <string name="search_title">Szukaj</string>
+    <string name="search_title_sub">Znajdź zainstalowaną aplikację</string>
     <string name="search_hint">Szukaj aplikacji</string>
     <string name="search_found">Znaleziono: %1$d</string>
     <string name="search_empty">Nic nie znaleziono</string>

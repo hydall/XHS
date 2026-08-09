@@ -37,8 +37,8 @@ import kotlin.math.roundToInt
  * view paints a placeholder and is invalidated once the bitmap is ready.
  */
 class IconCache(
-    private val sizePx: Int,
-    private val mode: Int,
+    val sizePx: Int,
+    val mode: Int,
     private val onLoaded: () -> Unit
 ) {
 

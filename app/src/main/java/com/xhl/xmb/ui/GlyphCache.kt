@@ -20,7 +20,7 @@ import androidx.core.content.res.ResourcesCompat
  * bundled vector drawables instead of the hand drawn geometry; the halo is
  * applied to them the same way.
  */
-class GlyphCache(private val context: Context, private val renderSize: Int) {
+class GlyphCache(private val context: Context, val renderSize: Int) {
 
     /** Extra room around the glyph so the halo is not clipped. */
     private val pad: Float = renderSize * 0.22f
