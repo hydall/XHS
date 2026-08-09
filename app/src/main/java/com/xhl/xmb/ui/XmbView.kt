@@ -426,8 +426,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     fun rebuild() {
         callbacks?.onRequestCategories()?.let { setCategories(it) }
         for (level in levels) {
+            // The cursor belongs to the row, not to its place in the column: a
+            // menu that reorders itself keeps pointing at what the user picked.
+            val selected = level.items.getOrNull(level.index)?.id
             level.items = level.provider()
-            level.index = level.index.coerceIn(0, max(0, level.items.size - 1))
+            val moved = if (selected == null) -1 else level.items.indexOfFirst { it.id == selected }
+            level.index = (if (moved >= 0) moved else level.index)
+                .coerceIn(0, max(0, level.items.size - 1))
             level.pos = min(level.pos, max(0f, level.items.size - 1f))
         }
         invalidate()

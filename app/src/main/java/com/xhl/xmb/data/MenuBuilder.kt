@@ -61,10 +61,11 @@ class MenuBuilder(
         XmbCategory("friends", s(R.string.cat_friends), Glyphs.FRIENDS, group(AppRepository.Group.FRIENDS))
     )
 
-    /** Settings, the columns made in Settings, and everything installed. */
+    /** Settings, everything installed, and then the columns made in Settings. */
     private fun customColumns(): List<XmbCategory> {
         val columns = ArrayList<XmbCategory>()
         columns.add(XmbCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS, settingsItems()))
+        columns.add(XmbCategory("apps", s(R.string.cat_all_apps), Glyphs.APPS, allApps()))
         for (category in prefs.customCategories) {
             columns.add(
                 XmbCategory(
@@ -75,7 +76,6 @@ class MenuBuilder(
                 )
             )
         }
-        columns.add(XmbCategory("apps", s(R.string.cat_all_apps), Glyphs.APPS, allApps()))
         return columns
     }
 
@@ -91,9 +91,19 @@ class MenuBuilder(
         return items.ifEmpty { listOf(emptyItem()) }
     }
 
+    /** The assigned applications, in the order the column stores them. */
     private fun customItems(category: CustomCategory): List<XmbItem> {
-        val items = apps.filter { category.packages.contains(it.packageName) }.map { appItem(it) }
+        val items = assigned(category).map { appItem(it) }
         return items.ifEmpty { listOf(emptyCustomItem()) }
+    }
+
+    /**
+     * The entries of a column, ordered by the column and not by name. A package
+     * can have more than one launcher entry; those keep their own order.
+     */
+    private fun assigned(category: CustomCategory): List<AppRepository.Entry> {
+        val byPackage = apps.groupBy { it.packageName }
+        return category.packages.flatMap { byPackage[it].orEmpty() }
     }
 
     private fun appItem(entry: AppRepository.Entry): XmbItem = XmbItem(
@@ -366,7 +376,10 @@ class MenuBuilder(
      * on every rebuild so renaming it, or deleting it, is reflected at once.
      */
     private fun customCategoryItems(id: String): List<XmbItem> {
-        val category = prefs.customCategory(id) ?: return emptyList()
+        val categories = prefs.customCategories
+        val category = categories.firstOrNull { it.id == id } ?: return emptyList()
+        // Where the column stands among the custom ones, counted for the user.
+        val place = position(categories.indexOfFirst { it.id == id }, categories.size)
         return listOf(
             XmbItem(
                 id = "cc_apps_$id",
@@ -374,6 +387,13 @@ class MenuBuilder(
                 sub = context.getString(R.string.apps_count, category.packages.size),
                 glyph = Glyphs.APPS,
                 action = XmbAction.Submenu { customCategoryApps(id) }
+            ),
+            XmbItem(
+                id = "cc_order_$id",
+                label = s(R.string.cc_order),
+                sub = s(R.string.cc_order_sub),
+                glyph = Glyphs.UP,
+                action = XmbAction.Submenu { customCategoryOrder(id) }
             ),
             XmbItem(
                 id = "cc_rename_$id",
@@ -388,6 +408,18 @@ class MenuBuilder(
                 glyph = category.glyph,
                 action = XmbAction.Submenu { customCategoryGlyphs(id) }
             ),
+            moveItem("cc_left_$id", R.string.cc_move_left, place, Glyphs.BACK) {
+                prefs.moveCustomCategory(id, -1)
+            },
+            moveItem("cc_right_$id", R.string.cc_move_right, place, Glyphs.FORWARD) {
+                prefs.moveCustomCategory(id, 1)
+            },
+            moveItem("cc_first_$id", R.string.cc_move_first, place, Glyphs.BACK) {
+                prefs.moveCustomCategoryToEdge(id, true)
+            },
+            moveItem("cc_last_$id", R.string.cc_move_last, place, Glyphs.FORWARD) {
+                prefs.moveCustomCategoryToEdge(id, false)
+            },
             XmbItem(
                 id = "cc_delete_$id",
                 label = s(R.string.cc_delete),
@@ -398,6 +430,70 @@ class MenuBuilder(
             )
         )
     }
+
+    /** The applications of one column, in their order, each with its own moves. */
+    private fun customCategoryOrder(id: String): List<XmbItem> {
+        val category = prefs.customCategory(id) ?: return emptyList()
+        val entries = assigned(category).distinctBy { it.packageName }
+        val items = entries.mapIndexed { index, entry ->
+            XmbItem(
+                id = "cc_order_" + id + "_" + entry.packageName,
+                label = entry.label,
+                sub = position(index, entries.size),
+                iconKey = entry.key,
+                iconLoader = entry.loadIcon,
+                bannerLoader = entry.loadBanner,
+                action = XmbAction.Submenu { customCategoryAppMoves(id, entry.packageName) }
+            )
+        }
+        return items.ifEmpty { listOf(emptyCustomItem()) }
+    }
+
+    /**
+     * Moving one application about. The column behind stays open, so every step
+     * is watched from here: the row travels while the menu stays put.
+     */
+    private fun customCategoryAppMoves(id: String, packageName: String): List<XmbItem> {
+        val category = prefs.customCategory(id) ?: return emptyList()
+        val entries = assigned(category).distinctBy { it.packageName }
+        val place = position(entries.indexOfFirst { it.packageName == packageName }, entries.size)
+        return listOf(
+            moveItem("cc_up_" + id + "_" + packageName, R.string.cc_move_up, place, Glyphs.UP) {
+                prefs.moveCustomCategoryApp(id, packageName, -1)
+            },
+            moveItem("cc_down_" + id + "_" + packageName, R.string.cc_move_down, place, Glyphs.DOWN) {
+                prefs.moveCustomCategoryApp(id, packageName, 1)
+            },
+            moveItem("cc_top_" + id + "_" + packageName, R.string.cc_move_first, place, Glyphs.UP) {
+                prefs.moveCustomCategoryAppToEdge(id, packageName, true)
+            },
+            moveItem("cc_bottom_" + id + "_" + packageName, R.string.cc_move_last, place, Glyphs.DOWN) {
+                prefs.moveCustomCategoryAppToEdge(id, packageName, false)
+            }
+        )
+    }
+
+    /** One step of a reordering, repeatable: the menu is rebuilt where it stands. */
+    private fun moveItem(
+        id: String,
+        labelRes: Int,
+        place: String?,
+        glyph: String,
+        perform: () -> Unit
+    ): XmbItem = XmbItem(
+        id = id,
+        label = s(labelRes),
+        sub = place,
+        glyph = glyph,
+        action = XmbAction.Command {
+            perform()
+            host.onCustomCategoriesChanged()
+        }
+    )
+
+    /** "3 of 7", or nothing at all when there is nothing to move. */
+    private fun position(index: Int, total: Int): String? =
+        if (index < 0 || total <= 0) null else context.getString(R.string.cc_position, index + 1, total)
 
     /** The whole app list, with the ones already in the column marked. */
     private fun customCategoryApps(id: String): List<XmbItem> {

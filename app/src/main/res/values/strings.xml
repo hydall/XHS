@@ -106,6 +106,15 @@
     <string name="cc_name_hint">Category name</string>
     <string name="cc_untitled">Category</string>
     <string name="cc_apps">Applications</string>
+    <string name="cc_order">Application order</string>
+    <string name="cc_order_sub">Arrange the column by hand</string>
+    <string name="cc_position">%1$d of %2$d</string>
+    <string name="cc_move_left">Move left</string>
+    <string name="cc_move_right">Move right</string>
+    <string name="cc_move_up">Move up</string>
+    <string name="cc_move_down">Move down</string>
+    <string name="cc_move_first">To the start</string>
+    <string name="cc_move_last">To the end</string>
     <string name="cc_rename">Rename</string>
     <string name="cc_icon">Icon</string>
     <string name="cc_delete">Delete category</string>

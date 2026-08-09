@@ -106,6 +106,15 @@
     <string name="cc_name_hint">Название категории</string>
     <string name="cc_untitled">Категория</string>
     <string name="cc_apps">Приложения</string>
+    <string name="cc_order">Порядок приложений</string>
+    <string name="cc_order_sub">Расставить пункты колонки вручную</string>
+    <string name="cc_position">%1$d из %2$d</string>
+    <string name="cc_move_left">Переместить влево</string>
+    <string name="cc_move_right">Переместить вправо</string>
+    <string name="cc_move_up">Переместить вверх</string>
+    <string name="cc_move_down">Переместить вниз</string>
+    <string name="cc_move_first">В начало</string>
+    <string name="cc_move_last">В конец</string>
     <string name="cc_rename">Переименовать</string>
     <string name="cc_icon">Значок</string>
     <string name="cc_delete">Удалить категорию</string>

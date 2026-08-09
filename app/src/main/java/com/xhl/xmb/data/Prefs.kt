@@ -105,6 +105,37 @@ class Prefs(context: Context) {
     fun toggleCustomCategoryApp(id: String, packageName: String) =
         updateCustomCategory(id) { it.toggle(packageName) }
 
+    /** Moves the column [delta] places along the bar. */
+    fun moveCustomCategory(id: String, delta: Int) {
+        val list = ArrayList(customCategories)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        moveCustomCategoryTo(list, from, from + delta)
+    }
+
+    /** Moves the column to one end of the bar. */
+    fun moveCustomCategoryToEdge(id: String, toStart: Boolean) {
+        val list = ArrayList(customCategories)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        moveCustomCategoryTo(list, from, if (toStart) 0 else list.size - 1)
+    }
+
+    private fun moveCustomCategoryTo(list: ArrayList<CustomCategory>, from: Int, index: Int) {
+        val to = index.coerceIn(0, list.size - 1)
+        if (to == from) return
+        list.add(to, list.removeAt(from))
+        customCategories = list
+    }
+
+    fun moveCustomCategoryApp(id: String, packageName: String, delta: Int) =
+        updateCustomCategory(id) { it.move(packageName, delta) }
+
+    fun moveCustomCategoryAppToEdge(id: String, packageName: String, toStart: Boolean) =
+        updateCustomCategory(id) {
+            it.moveTo(packageName, if (toStart) 0 else it.packages.size - 1)
+        }
+
     /** 0 = wide, 1 = round, 2 = square, 3 = rounded. */
     var appIconMode: Int
         get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)

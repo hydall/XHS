@@ -93,6 +93,15 @@
     <string name="cc_name_hint">Nazwa kategorii</string>
     <string name="cc_untitled">Kategoria</string>
     <string name="cc_apps">Aplikacje</string>
+    <string name="cc_order">Kolejność aplikacji</string>
+    <string name="cc_order_sub">Ustaw kolumnę ręcznie</string>
+    <string name="cc_position">%1$d z %2$d</string>
+    <string name="cc_move_left">Przesuń w lewo</string>
+    <string name="cc_move_right">Przesuń w prawo</string>
+    <string name="cc_move_up">Przesuń w górę</string>
+    <string name="cc_move_down">Przesuń w dół</string>
+    <string name="cc_move_first">Na początek</string>
+    <string name="cc_move_last">Na koniec</string>
     <string name="cc_rename">Zmień nazwę</string>
     <string name="cc_icon">Ikona</string>
     <string name="cc_delete">Usuń kategorię</string>

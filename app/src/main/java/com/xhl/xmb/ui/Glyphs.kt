@@ -49,6 +49,9 @@ object Glyphs {
     const val GEAR = "gear"
     const val SEARCH = "search"
     const val BACK = "back"
+    const val FORWARD = "forward"
+    const val UP = "up"
+    const val DOWN = "down"
     const val TOGGLE_ON = "toggle_on"
     const val TOGGLE_OFF = "toggle_off"
     const val SCREEN_FULL = "screen_full"
@@ -378,6 +381,33 @@ object Glyphs {
                 p.moveTo(62f, 24f)
                 p.lineTo(36f, 50f)
                 p.lineTo(62f, 76f)
+                c.drawPath(p, stroke)
+            }
+
+            FORWARD -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(38f, 24f)
+                p.lineTo(64f, 50f)
+                p.lineTo(38f, 76f)
+                c.drawPath(p, stroke)
+            }
+
+            UP -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(24f, 62f)
+                p.lineTo(50f, 36f)
+                p.lineTo(76f, 62f)
+                c.drawPath(p, stroke)
+            }
+
+            DOWN -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(24f, 38f)
+                p.lineTo(50f, 64f)
+                p.lineTo(76f, 38f)
                 c.drawPath(p, stroke)
             }
 

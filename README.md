@@ -18,10 +18,14 @@
   `FLAG_IS_GAME`, потом по эвристике имён пакетов.
 * **Свои категории.** Второй режим полосы: Настройки → Настройки XHS → Категории →
   «Свои категории». В нём по умолчанию всего две колонки — Настройки и «Все
-  приложения», — а между ними встают те, которые вы создали сами. Там же категорию
-  можно назвать, выбрать ей значок из набора XMB, назначить в неё приложения
-  (список всех установленных с пометкой «В этой категории») и удалить. Колонки
-  хранятся в настройках как JSON (`data/CustomCategory.kt`).
+  приложения», — а дальше, правее, встают те, которые вы создали сами. Там же
+  категорию можно назвать, выбрать ей значок из набора XMB, назначить в неё
+  приложения (список всех установленных с пометкой «В этой категории»),
+  подвинуть по полосе (влево / вправо / в начало / в конец), переставить
+  приложения внутри неё в любом порядке («Порядок приложений» → пункт →
+  вверх / вниз / в начало / в конец) и удалить. Колонки хранятся в настройках
+  как JSON (`data/CustomCategory.kt`). Курсор при перестановке держится за сам
+  пункт, а не за его место в столбце, поэтому шаги видно один за другим.
 * **Иконки.** Весь набор иконок нарисован векторно в коде (`ui/Glyphs.kt`):
   фигура пользователя, ящик с инструментами (Настройки), цветок (Фото), нота (Музыка),
   киноплёнка (Видео), геймпад (Игры), сетка (Программы), глобус (Сеть), два силуэта
@@ -158,6 +162,7 @@ horizontal swipes change columns, tap launches the selected item. A second contr
 mode drops the cursor altogether: categories and items are picked by tapping them
 directly, so nothing grows or glows and every label just gets a drop shadow. The bar
 itself also comes in two flavours: the automatic PS3 columns, or a custom one that
-starts with just Settings and All applications and is filled with columns the user
-builds, names, gives an icon and assigns applications to. Touching the clock in the
-corner opens the clock application.
+starts with just Settings and All applications, followed by the columns the user
+builds, names, gives an icon and assigns applications to — both the columns and the
+applications inside them are ordered by hand. Touching the clock in the corner opens
+the clock application.

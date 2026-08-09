@@ -29,6 +29,24 @@ class CustomCategory(
         return CustomCategory(id, name, glyph, next)
     }
 
+    /** Moves the package [delta] places along the column. */
+    fun move(packageName: String, delta: Int): CustomCategory {
+        val from = packages.indexOf(packageName)
+        if (from < 0) return this
+        return moveTo(packageName, from + delta)
+    }
+
+    /** Moves the package to [index], clamped to the ends of the column. */
+    fun moveTo(packageName: String, index: Int): CustomCategory {
+        val next = ArrayList(packages)
+        val from = next.indexOf(packageName)
+        if (from < 0) return this
+        val to = index.coerceIn(0, next.size - 1)
+        if (to == from) return this
+        next.add(to, next.removeAt(from))
+        return CustomCategory(id, name, glyph, next)
+    }
+
     private fun toJson(): JSONObject {
         val apps = JSONArray()
         for (p in packages) apps.put(p)
