@@ -54,14 +54,24 @@ jobs:
       - name: Build release APK
         run: ./gradlew --no-daemon --stacktrace assembleRelease
 
-      # Сборка молча остаётся неподписанной, если signingConfig до неё не доехал, —
-      # а замечается это уже на телефоне, при установке. Пусть ломается здесь.
-      - name: Check that the APK really is signed
+      # Неподписанная сборка или откатившийся versionCode замечаются уже на
+      # телефоне, при установке. Пусть ломается здесь.
+      - name: Check the signature and the version of the APK
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/release/app-release.apk
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs --verbose "$APK"
+          BUILD_TOOLS=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")
+          "$BUILD_TOOLS/apksigner" verify --print-certs --verbose "$APK"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | head -1
+          # versionCode считается по числу коммитов; единица означает, что история
+          # до сборки не доехала и обновление на телефон уже не встанет.
+          VERSION_CODE=$("$BUILD_TOOLS/aapt2" dump badging "$APK" \
+            | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          echo "versionCode=$VERSION_CODE"
+          if [ "$VERSION_CODE" -le 1 ]; then
+            echo "::error::versionCode is $VERSION_CODE — git history did not reach the build"
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

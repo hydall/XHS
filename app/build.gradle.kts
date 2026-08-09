@@ -81,9 +81,8 @@ android {
             storePassword = keystorePassword
             keyAlias = keystoreAlias
             keyPassword = keystoreKeyPassword
-            // Начиная с Android 7 (minSdk 24) хватает v2/v3; v1 оставлен как
-            // запасной путь для установщиков, которые всё ещё смотрят на него.
-            enableV1Signing = true
+            // v1 (подпись внутри META-INF) нужна только до Android 7, а minSdk
+            // здесь 24 — AGP её при таком minSdk и не делает, даже если попросить.
             enableV2Signing = true
             enableV3Signing = true
         }
