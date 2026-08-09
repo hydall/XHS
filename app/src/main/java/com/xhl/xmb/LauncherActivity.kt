@@ -237,31 +237,44 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     }
 
     /**
-     * Puts the chosen background behind the cross: either the wave, or the
-     * wallpaper Android itself shows.
+     * Puts the chosen background behind the cross: the wave, the wallpaper
+     * Android itself shows, or the wave drawn over that wallpaper.
      *
      * The wallpaper is not drawn by the launcher. The window is made
      * see-through and asks for the wallpaper behind it, so a live wallpaper
-     * keeps living and no permission is needed. Dimming is a scrim drawn by
-     * [WallpaperView]; blurring is done by the platform where it can
-     * (Android 12 and up), and by a snapshot in the view where it cannot.
+     * keeps living and no permission is needed. What is stacked between the two
+     * is the wave's own surface, which the system composites below the window:
+     * with an alpha channel of its own it lets the wallpaper through wherever
+     * the ribbons are not.
+     *
+     * Dimming is a scrim drawn by [WallpaperView], or, with the wave over the
+     * wallpaper, by the wave itself under the ribbons. Blurring is done by the
+     * platform where it can (Android 12 and up), and by a snapshot in the view
+     * where it cannot.
      */
     private fun applyBackground() {
         val mode = prefs.backgroundMode
-        val onWallpaper = mode == Prefs.BACKGROUND_WALLPAPER
-        val dim = if (onWallpaper) prefs.wallpaperDim else 0
-        val blur = if (onWallpaper) prefs.wallpaperBlur else 0
+        val behindIsWallpaper = mode != Prefs.BACKGROUND_WAVE
+        val drawsWave = mode != Prefs.BACKGROUND_WALLPAPER
+        val waveOverWallpaper = behindIsWallpaper && drawsWave
+
+        val dim = if (behindIsWallpaper) prefs.wallpaperDim else 0
+        // Blurring is only offered where the wallpaper is on its own: both the
+        // platform blur, which takes everything behind the window, and the
+        // snapshot, which is drawn in it, would take the wave with them.
+        val blur = if (mode == Prefs.BACKGROUND_WALLPAPER) prefs.wallpaperBlur else 0
 
         val state = (mode * 101 + blur) * 101 + dim
         if (state == backgroundState) return
         backgroundState = state
 
-        wave.visibility = if (onWallpaper) View.GONE else View.VISIBLE
-        wallpaper.visibility = if (onWallpaper) View.VISIBLE else View.GONE
+        wave.visibility = if (drawsWave) View.VISIBLE else View.GONE
+        wallpaper.visibility = if (behindIsWallpaper) View.VISIBLE else View.GONE
         // A wave nobody can see is a wave nobody has to compute.
-        if (onWallpaper) wave.onPause() else if (resumed) wave.onResume()
+        if (drawsWave) { if (resumed) wave.onResume() } else wave.onPause()
+        wave.setOverWallpaper(waveOverWallpaper, dim / 100f)
 
-        if (onWallpaper) {
+        if (behindIsWallpaper) {
             // Nothing of ours goes behind the cross: the window carries no
             // background of its own, and asks for the wallpaper below it.
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -274,7 +287,8 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         }
 
-        wallpaper.setDim(dim)
+        // Over the wave the dimming has already been drawn under the ribbons.
+        wallpaper.setDim(if (waveOverWallpaper) 0 else dim)
         wallpaper.setBlur(blur, applyWindowBlur(blur))
     }
 

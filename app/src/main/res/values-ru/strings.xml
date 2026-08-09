@@ -109,6 +109,8 @@
     <string name="background_wave_sub">Живая волна PS3</string>
     <string name="background_wallpaper">Обои Android</string>
     <string name="background_wallpaper_sub">Обои, которые показывает система</string>
+    <string name="background_wave_on_wallpaper">Волна поверх обоев</string>
+    <string name="background_wave_on_wallpaper_sub">Волна, между лентами которой видны обои</string>
     <string name="percent">%1$d%%</string>
     <string name="category_standard">Стандартные</string>
     <string name="category_standard_sub">Колонки PS3, заполняются автоматически</string>
