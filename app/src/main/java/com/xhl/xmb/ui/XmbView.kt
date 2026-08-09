@@ -76,9 +76,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     // ---------------------------------------------------------------- model
 
-    private class SubLevel(val provider: () -> List<XmbItem>, var items: List<XmbItem>) {
-        var index = 0
-        var pos = 0f
+    private class SubLevel(
+        val provider: () -> List<XmbItem>,
+        var items: List<XmbItem>,
+        start: Int = 0
+    ) {
+        var index = start
+        // The column is already standing on its row when it unfolds: a setting
+        // opens on the value it is set to, it does not scroll down to it.
+        var pos = start.toFloat()
     }
 
     /**
@@ -653,7 +659,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     canvas,
                     categories[c].items,
                     catItemPos[c],
-                    crossX + (c - catPos) * catSpacing,
+                    columnX(c - catPos),
                     columnAlpha,
                     1f,
                     targetDepth == 0 && c == catIndex,
@@ -673,7 +679,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     canvas,
                     levels[li].items,
                     levels[li].pos,
-                    crossX + level * catSpacing,
+                    columnX(level.toFloat()),
                     alpha,
                     expand,
                     level == targetDepth,
@@ -697,7 +703,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val first = max(0, floor(catPos).toInt() - 4)
         val last = min(categories.size - 1, ceil(catPos).toInt() + 5)
         for (c in first..last) {
-            val x = crossX + (c - catPos) * catSpacing + itemOffsetX
+            val x = columnX(c - catPos) + itemOffsetX
             if (x < -catSpacing || x > width + catSpacing) continue
             val prox = max(0f, 1f - abs(c - catPos))
             // Tap control gives every category the same weight: no growing and
@@ -766,6 +772,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     ) {
         if (items.isEmpty()) return
         val itemX = x + itemOffsetX
+        // A column pushed off the left edge by a deep sub menu has nothing left
+        // to show: its rows end where the next column begins.
+        if (!active && itemX + catSpacing < 0f) return
         val spacing = itemSpacing * max(0.02f, expand)
         // The window is measured on the unfolded column: while a column folds
         // away its rows pile up on the cross point, they never become more.
@@ -854,7 +863,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     private fun drawSubmenuArrow(canvas: Canvas, parentLevel: Int, alpha: Float) {
-        val left = crossX + parentLevel * catSpacing + itemOffsetX
+        val left = columnX(parentLevel.toFloat()) + itemOffsetX
         val right = left + catSpacing
         val centerX = (left + right) / 2f
         val centerY = selY
@@ -1166,6 +1175,26 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         clockPanelEdgePaint.clearShadowLayer()
     }
 
+    /**
+     * Where the column [level] slots to the right of the root one stands.
+     *
+     * The columns are a fixed distance apart, so a deep enough menu would walk
+     * off the right edge. Instead of letting it, the whole cross slides left by
+     * however much the open column is over the line — and by nothing at all
+     * while it still fits, so a menu one or two levels deep looks untouched.
+     * The slide follows [depthPos], which is already animated, so opening and
+     * closing a column carries the bar with it smoothly.
+     */
+    private fun columnX(level: Float): Float = crossX + level * catSpacing + depthShift()
+
+    private fun depthShift(): Float {
+        if (depthPos <= 0f) return 0f
+        // What the open column needs to the right of its icons: its names.
+        val room = textLeft + 260f * scale
+        val limit = max(crossX * 0.35f, width - insetRight - room)
+        return min(0f, limit - (crossX + depthPos * catSpacing))
+    }
+
     private fun fadeTop(y: Float): Float {
         val start = barY - 2000f * scale
         val end = barY + 26f * scale
@@ -1288,7 +1317,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     /** The active column always settles on the cross point. */
     private fun selectedIconRect(): Rect =
-        iconRect(crossX + targetDepth * catSpacing + itemOffsetX, selY)
+        iconRect(columnX(targetDepth.toFloat()) + itemOffsetX, selY)
 
     /** Bounds of a selected size icon centred on the given point. */
     private fun iconRect(cx: Float, cy: Float): Rect {
@@ -1318,7 +1347,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // parent, so touching it steps back out, exactly like the right swipe.
         if (targetDepth > 0 &&
             y > barY + catIconSel &&
-            x < crossX + targetDepth * catSpacing + itemOffsetX - itemIconSel
+            x < columnX(targetDepth.toFloat()) + itemOffsetX - itemIconSel
         ) {
             goBack()
             return
@@ -1364,7 +1393,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 val children = action.provider()
                 if (children.isEmpty()) return
                 while (levels.size > targetDepth) levels.removeAt(levels.size - 1)
-                levels.add(SubLevel(action.provider, children))
+                // A list of values opens on the value in use; a list that has no
+                // such row (an application list, a set of moves) opens on top.
+                val start = max(0, children.indexOfFirst { it.current })
+                levels.add(SubLevel(action.provider, children, start))
                 targetDepth = levels.size
                 callbacks?.onSound(SOUND_ENTER)
             }
