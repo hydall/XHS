@@ -16,16 +16,9 @@
     <string name="users_home_app">Приложение «Главный экран»</string>
 
     <!-- settings -->
-    <string name="st_theme">Настройки XHS</string>
-    <string name="st_theme_sub">Оформление, волна, интерфейс и звуки</string>
-    <string name="st_display">Настройки экрана</string>
-    <string name="st_sound">Настройки звука</string>
-    <string name="st_network">Настройки сети</string>
-    <string name="st_bluetooth">Настройки Bluetooth</string>
-    <string name="st_apps">Настройки приложений</string>
-    <string name="st_storage">Настройки памяти</string>
-    <string name="st_datetime">Настройки даты и времени</string>
-    <string name="st_language">Настройки языка</string>
+    <string name="st_theme">Настройки темы</string>
+    <string name="st_interface">Настройки интерфейса</string>
+    <string name="st_interface_sub">Управление, часы, размеры и положение</string>
     <string name="st_system">Системные настройки</string>
     <string name="st_about">Информация о системе</string>
 
@@ -34,7 +27,6 @@
     <string name="th_categories">Категории</string>
     <string name="th_category_labels">Подписи категорий</string>
     <string name="th_index_bar">Алфавитный указатель</string>
-    <string name="th_background">Фон</string>
     <string name="th_wallpaper_dim">Затемнение</string>
     <string name="th_wallpaper_blur">Размытие</string>
     <string name="th_wallpaper_pick">Выбрать обои</string>
@@ -47,8 +39,7 @@
     <string name="th_sound">Звуки меню</string>
     <string name="th_fullscreen">Полный экран</string>
     <string name="th_landscape">Только альбомная ориентация</string>
-    <string name="th_clock">Показывать часы</string>
-    <string name="th_clock_style">Оригинальные часы PS3</string>
+    <string name="th_clock">Часы</string>
     <string name="th_text_size">Размер текста</string>
     <string name="th_icon_size">Размер значков</string>
     <string name="th_app_icon">Стиль значков приложений</string>
@@ -76,6 +67,8 @@
     <string name="value_selected">Выбрано</string>
     <string name="value_on">Вкл.</string>
     <string name="value_off">Выкл.</string>
+    <string name="clock_original">Оригинальные PS3</string>
+    <string name="clock_modern">Современные</string>
     <string name="daynight_auto">Автоматически</string>
     <string name="daynight_day">День</string>
     <string name="daynight_night">Ночь</string>
@@ -139,7 +132,7 @@
     <string name="cc_delete_confirm">Удалить эту категорию? Приложения останутся установленными.</string>
     <string name="cc_assigned">В этой категории</string>
     <string name="cc_not_assigned">Не в этой категории</string>
-    <string name="cc_empty_sub">Добавьте приложения в Настройки → Настройки XHS → Категории</string>
+    <string name="cc_empty_sub">Добавьте приложения в Настройки → Категории</string>
 
     <!-- icon names -->
     <string name="icon_folder">Папка</string>

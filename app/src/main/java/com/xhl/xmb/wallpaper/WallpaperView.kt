@@ -30,6 +30,12 @@ import kotlin.math.roundToInt
  *   (before Android 12, or when the device turned cross window blur off), a
  *   blurred snapshot of the wallpaper is drawn here instead. The activity says
  *   which of the two it is through [setBlur].
+ *
+ * With the wave over the wallpaper neither of the two will do — the wave's
+ * surface lies between the wallpaper and this window, so anything laid over it
+ * from up here takes the wave down with the wallpaper. The dimming is then
+ * drawn by the wave, and the snapshot made here is handed to it through
+ * [snapshotListener] rather than drawn.
  */
 class WallpaperView(context: Context) : View(context) {
 
@@ -48,6 +54,12 @@ class WallpaperView(context: Context) : View(context) {
 
     /** True while the window blurs behind itself, so no snapshot is wanted. */
     private var windowBlur = false
+
+    /** True while the snapshot is drawn here; false while the wave draws it. */
+    private var drawsSnapshot = true
+
+    /** Told of every snapshot, so the wave can draw one under its ribbons. */
+    var snapshotListener: ((Bitmap?) -> Unit)? = null
 
     private var snapshot: Bitmap? = null
 
@@ -72,13 +84,21 @@ class WallpaperView(context: Context) : View(context) {
 
     /**
      * Blur strength, 0 to 100 percent. [byWindow] tells that the window itself
-     * is already blurring everything behind it, which leaves nothing to do here.
+     * is already blurring everything behind it, which leaves nothing to do
+     * here. [drawHere] is false while the wave lies over the wallpaper: the
+     * snapshot is then still made, but handed to [snapshotListener] instead of
+     * being painted over the wave.
      */
-    fun setBlur(percent: Int, byWindow: Boolean) {
+    fun setBlur(percent: Int, byWindow: Boolean, drawHere: Boolean = true) {
         val value = percent.coerceIn(0, 100)
-        if (value == blur && byWindow == windowBlur) return
+        if (value == blur && byWindow == windowBlur && drawHere == drawsSnapshot) return
         blur = value
         windowBlur = byWindow
+        drawsSnapshot = drawHere
+        // What has already been made is either painted or handed on, depending
+        // on which of the two this now is.
+        publish(snapshot)
+        invalidate()
         scheduleSnapshot()
     }
 
@@ -104,7 +124,7 @@ class WallpaperView(context: Context) : View(context) {
         // paints no background at all, and anything the frame is not painted
         // over with is whatever the buffer held when it came back around.
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        val bitmap = snapshot
+        val bitmap = if (drawsSnapshot) snapshot else null
         if (bitmap != null && !bitmap.isRecycled) {
             destination.set(0, 0, width, height)
             canvas.drawBitmap(bitmap, null, destination, bitmapPaint)
@@ -130,6 +150,7 @@ class WallpaperView(context: Context) : View(context) {
             snapshotKey = null
             if (snapshot != null) {
                 snapshot = null
+                publish(null)
                 invalidate()
             }
             return
@@ -157,9 +178,15 @@ class WallpaperView(context: Context) : View(context) {
                 pendingKey = null
                 snapshotKey = if (bitmap != null) key else null
                 snapshot = bitmap
+                publish(bitmap)
                 invalidate()
             }
         }
+    }
+
+    /** Hands the snapshot to the wave, or takes back the one it was given. */
+    private fun publish(bitmap: Bitmap?) {
+        snapshotListener?.invoke(if (drawsSnapshot) null else bitmap)
     }
 
     private fun render(viewWidth: Int, viewHeight: Int, percent: Int): Bitmap? {

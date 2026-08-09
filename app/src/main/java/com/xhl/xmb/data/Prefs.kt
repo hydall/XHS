@@ -66,14 +66,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_LANDSCAPE, false)
         set(v) = sp.edit().putBoolean(K_LANDSCAPE, v).apply()
 
-    var showClock: Boolean
-        get() = sp.getBoolean(K_CLOCK, true)
-        set(v) = sp.edit().putBoolean(K_CLOCK, v).apply()
-
-    /** True shows the PS3-inspired panel; false keeps the compact clock. */
-    var originalClockStyle: Boolean
-        get() = sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)
-        set(v) = sp.edit().putBoolean(K_ORIGINAL_CLOCK_STYLE, v).apply()
+    /**
+     * The clock in the corner, as one setting: 0 = none, 1 = the PS3 panel,
+     * 2 = the compact modern one. It used to be a switch with a style beside
+     * it, and a launcher that has been updated is read back out of those two.
+     */
+    var clockMode: Int
+        get() {
+            val stored = sp.getInt(K_CLOCK_MODE, -1)
+            if (stored in CLOCK_OFF..CLOCK_MODERN) return stored
+            if (!sp.getBoolean(K_CLOCK, true)) return CLOCK_OFF
+            return if (sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)) CLOCK_ORIGINAL else CLOCK_MODERN
+        }
+        set(v) = sp.edit().putInt(K_CLOCK_MODE, v.coerceIn(CLOCK_OFF, CLOCK_MODERN)).apply()
 
     /** Percentage of the standard XMB text size. */
     var textSize: Int
@@ -226,6 +231,9 @@ class Prefs(context: Context) {
         const val K_SOUNDS = "sounds"
         const val K_FULLSCREEN = "fullscreen"
         const val K_LANDSCAPE = "landscape"
+        const val K_CLOCK_MODE = "clock_mode"
+
+        /** The two switches the clock was before, still read when it has not been set since. */
         const val K_CLOCK = "clock"
         const val K_ORIGINAL_CLOCK_STYLE = "original_clock_style"
         const val K_TEXT_SIZE = "text_size"
@@ -251,6 +259,10 @@ class Prefs(context: Context) {
 
         const val LABELS_CURRENT = 0
         const val LABELS_ALL = 1
+
+        const val CLOCK_OFF = 0
+        const val CLOCK_ORIGINAL = 1
+        const val CLOCK_MODERN = 2
 
         const val APP_ICON_TV = 0
         const val APP_ICON_ROUND = 1

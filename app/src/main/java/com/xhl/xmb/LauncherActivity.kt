@@ -164,7 +164,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         setContentView(root)
 
         xmb.callbacks = this
-        xmb.showClock = prefs.showClock
+        xmb.showClock = prefs.clockMode != Prefs.CLOCK_OFF
+        // Blurring under the wave is the wave's own business: the snapshot is
+        // made where it always was and handed down to it.
+        wallpaper.snapshotListener = { bitmap -> wave.setWallpaperBackdrop(bitmap) }
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _: View, insets: WindowInsetsCompat ->
             val bars = insets.getInsets(
@@ -338,7 +341,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      * Dimming is a scrim drawn by [WallpaperView], or, with the wave over the
      * wallpaper, by the wave itself under the ribbons. Blurring is done by the
      * platform where it can (Android 12 and up), and by a snapshot in the view
-     * where it cannot.
+     * where it cannot — and under the wave by the wave, for the same reason the
+     * dimming is: everything above that surface would blur the wave with the
+     * wallpaper, so the snapshot goes down there instead of into the window.
      */
     private fun applyBackground() {
         val mode = prefs.backgroundMode
@@ -347,10 +352,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         val waveOverWallpaper = behindIsWallpaper && drawsWave
 
         val dim = if (behindIsWallpaper) prefs.wallpaperDim else 0
-        // Blurring is only offered where the wallpaper is on its own: both the
-        // platform blur, which takes everything behind the window, and the
-        // snapshot, which is drawn in it, would take the wave with them.
-        val blur = if (mode == Prefs.BACKGROUND_WALLPAPER) prefs.wallpaperBlur else 0
+        val blur = if (behindIsWallpaper) prefs.wallpaperBlur else 0
 
         val state = (mode * 101 + blur) * 101 + dim
         if (state == backgroundState) return
@@ -377,7 +379,11 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         // Over the wave the dimming has already been drawn under the ribbons.
         wallpaper.setDim(if (waveOverWallpaper) 0 else dim)
-        wallpaper.setBlur(blur, applyWindowBlur(blur))
+        // The platform blur takes everything behind the window, the wave
+        // included, so under the wave it is not asked for at all: there the
+        // snapshot is what blurs, made here and drawn by the wave.
+        val windowBlur = applyWindowBlur(if (waveOverWallpaper) 0 else blur)
+        wallpaper.setBlur(blur, windowBlur, drawHere = !waveOverWallpaper)
     }
 
     /**
@@ -413,8 +419,8 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         wave.setWaveSpeed(prefs.waveSpeedFactor())
         wave.setWaveIntensity(prefs.waveAmountFactor())
         wave.setParticlesEnabled(prefs.particles)
-        xmb.showClock = prefs.showClock
-        xmb.originalClockStyle = prefs.originalClockStyle
+        xmb.showClock = prefs.clockMode != Prefs.CLOCK_OFF
+        xmb.originalClockStyle = prefs.clockMode == Prefs.CLOCK_ORIGINAL
         xmb.tapMode = prefs.controlMode == Prefs.CONTROL_TAP
         xmb.allCategoryLabels = prefs.categoryLabels == Prefs.LABELS_ALL
         xmb.indexBar = prefs.indexBar

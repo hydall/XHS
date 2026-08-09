@@ -1,6 +1,7 @@
 package com.xhl.xmb.wave
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
 import com.xhl.xmb.theme.XmbTheme
@@ -66,5 +67,16 @@ class WaveView(context: Context) : GLSurfaceView(context) {
     fun setOverWallpaper(over: Boolean, dim: Float) {
         waveRenderer.wallpaperDim = dim
         waveRenderer.overWallpaper = over
+    }
+
+    /**
+     * The wallpaper, blurred, to be drawn under the ribbons instead of the one
+     * the system draws below the window; null leaves the system's own showing
+     * through. Blurring belongs down here for the same reason the dimming does:
+     * the window lies above this surface, and blurring up there would blur the
+     * wave along with the wallpaper it lies on.
+     */
+    fun setWallpaperBackdrop(bitmap: Bitmap?) {
+        waveRenderer.setBackdrop(bitmap)
     }
 }

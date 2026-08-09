@@ -58,6 +58,30 @@ void main() {
 }
 """
 
+    /**
+     * The blurred snapshot of the wallpaper, drawn where the wave lies over it
+     * and the wallpaper is asked to be blurred. The wave's surface is below the
+     * window and above the wallpaper, so a blur drawn anywhere but here would
+     * take the ribbons with it; this quad puts the blurred wallpaper under them
+     * instead, dimming included, and the frame stops being see-through.
+     *
+     * The uv runs y down, and so does a bitmap, so the top of the screen reads
+     * the top of the snapshot.
+     */
+    const val BG_TEXTURE_FRAGMENT = """#version 300 es
+precision mediump float;
+
+in vec2 vUvYDown;
+out vec4 oColor;
+
+uniform sampler2D uTex;
+uniform float uDim;
+
+void main() {
+    oColor = vec4(texture(uTex, vUvYDown).rgb * (1.0 - uDim), 1.0);
+}
+"""
+
     // ----------------------------------------------------------------- wave
 
     const val WAVE_VERTEX = """#version 300 es
