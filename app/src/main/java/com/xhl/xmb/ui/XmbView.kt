@@ -83,13 +83,29 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         private const val ELLIPSIS = "…"
 
         /**
-         * Below this the flick is just the end of a drag and the column stops
-         * where the finger left it; above it the column is thrown.
+         * Below this the release is the end of a drag and the column stops where
+         * the finger left it; above it the column is thrown. A finger that was
+         * brought to a stop before it lifted is well under this whatever it did
+         * on the way, so stopping the list by hand keeps working exactly as it
+         * did — the threshold is only here to tell a flick from a drift.
          */
-        private const val FLING_MIN = 1_100f
+        private const val FLING_MIN = 700f
 
         /** How long a thrown column stays willing to be thrown again, harder. */
         private const val FLING_STREAK_WINDOW = 700L
+
+        /**
+         * How quickly a coasting column loses its speed, per second. The whole
+         * throw is worth roughly speed / this many rows, so a flick of twenty
+         * rows a second carries about eight of them.
+         */
+        private const val FLING_DECAY = 2.6f
+
+        /** The speed, in rows a second, a coast is not worth continuing below. */
+        private const val FLING_STOP = 0.8f
+
+        /** Shortest gap between two row ticks, so speed does not become a rattle. */
+        private const val ROW_TICK_GAP = 45L
 
         /**
          * How long the alphabet strip stays out after the list stopped moving.
@@ -374,34 +390,32 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var dragging = false
     private var dragAnchor = 0f
 
-    private var inertialSteps = 0
-    private var inertialDirection = 0
-    private var inertialDelay = 0L
+    /**
+     * The coast after a flick, in rows a second.
+     *
+     * The column leaves the finger at the speed the finger had and loses it
+     * smoothly, so a throw carries on from the drag instead of handing over to
+     * some pace of its own. Integrated a frame at a time in [onDraw], like every
+     * other movement here.
+     */
+    private var glideVelocity = 0f
+    /** Which way the last flick went, for recognising the next one as another. */
+    private var flingDirection = 0
     /** Flicks in a row, each one throwing the column further than the last. */
     private var flingStreak = 0
     private var flingStamp = 0L
+    /** The gesture began on a coasting column, so its tap only stops the coast. */
+    private var caughtGlide = false
+    private var lastRowTick = 0L
     private var editingSlider: XmbAction.Slider? = null
-    private val inertialScroll = object : Runnable {
-        override fun run() {
-            if (inertialSteps <= 0) return
-            // The end of the list ends the throw; there is nothing left to coast into.
-            if (!moveVertical(inertialDirection)) {
-                inertialSteps = 0
-                return
-            }
-            inertialSteps--
-            if (inertialSteps > 0) {
-                inertialDelay = min(90L, inertialDelay + 4L)
-                postDelayed(this, inertialDelay)
-            }
-        }
-    }
 
     private val gesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
 
         override fun onDown(e: MotionEvent): Boolean {
-            removeCallbacks(inertialScroll)
-            inertialSteps = 0
+            // A finger on a coasting column catches it, wherever between two rows
+            // it happens to be; that touch is spent on the catching.
+            caughtGlide = glideVelocity != 0f
+            stopGlide()
             axis = AXIS_NONE
             accX = 0f
             accY = 0f
@@ -483,6 +497,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 callbacks?.onSearchKeyboard()
                 return true
             }
+            // Stopping a list that is still coasting is all that touch was for.
+            // Opening whatever it happened to stop on is never what was meant.
+            if (caughtGlide) return true
             if (tapMode) tapAt(e.x, e.y) else activateSelected()
             return true
         }
@@ -630,6 +647,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * more while the launcher is already the thing on screen.
      */
     fun resetToRoot(): Boolean {
+        stopGlide()
         val hadSlider = editingSlider != null
         stopEditingSlider()
         if (targetDepth != 0) {
@@ -649,6 +667,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Takes the screen over with the search column, empty query first. */
     fun openSearch() {
         if (searchOpen) return
+        stopGlide()
         stopEditingSlider()
         targetDepth = 0
         searchOpen = true
@@ -668,6 +687,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     fun closeSearch(playSound: Boolean = true): Boolean {
         if (!searchOpen) return false
+        stopGlide()
         searchOpen = false
         if (playSound) callbacks?.onSound(SOUND_BACK)
         callbacks?.onSearchClosed()
@@ -711,7 +731,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         return true
     }
 
-    fun handleKey(keyCode: Int): Boolean = when (keyCode) {
+    fun handleKey(keyCode: Int): Boolean {
+        // A key is a deliberate move and takes the column off whatever coast it
+        // was on, rather than being added to it.
+        stopGlide()
+        return handleKeyCode(keyCode)
+    }
+
+    private fun handleKeyCode(keyCode: Int): Boolean = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_UP -> { moveVertical(-1); true }
         KeyEvent.KEYCODE_DPAD_DOWN -> { moveVertical(1); true }
         KeyEvent.KEYCODE_DPAD_LEFT -> { if (!adjustSlider(-1)) moveHorizontal(-1); true }
@@ -822,10 +849,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val step = dt.coerceIn(0f, 0.05f)
         var animating = false
 
-        // A column held by a finger is not animated at all: it is exactly where
-        // the finger put it, and it only settles once the finger has gone.
-        val heldColumn = if (dragging && axis == AXIS_Y && !searchOpen) targetDepth else -1
-        val heldSearch = dragging && axis == AXIS_Y && searchOpen
+        // A coast is movement of its own and is carried before anything settles.
+        if (glide(step)) animating = true
+
+        // A column held by a finger, or still coasting, is not animated towards
+        // its cursor at all: it is exactly where the movement has left it, and it
+        // only settles once both the finger and the speed have gone.
+        val held = (dragging && axis == AXIS_Y) || glideVelocity != 0f
+        val heldColumn = if (held && !searchOpen) targetDepth else -1
+        val heldSearch = held && searchOpen
         if (!(dragging && axis == AXIS_X)) {
             val nextCatPos = approach(catPos, catIndex.toFloat(), step, 13f)
             if (nextCatPos != catPos) animating = true
@@ -1722,8 +1754,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 ) {
                     return false
                 }
-                removeCallbacks(inertialScroll)
-                inertialSteps = 0
+                stopGlide()
                 indexScrubbing = true
                 indexAt = -1
                 scrubIndex(event.y)
@@ -1904,8 +1935,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val current = activeIndex()
         if (next != current) {
             setActiveIndex(next)
-            callbacks?.onSound(if (next > current) SOUND_MOVE_DOWN else SOUND_MOVE)
-            haptic()
+            rowPassed(next > current)
             resetMarquee()
         }
         invalidate()
@@ -1926,32 +1956,90 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     /**
-     * Extra travel for a flick, on top of the rows the finger itself covered.
+     * Hands the column over from the finger to a coast of its own.
      *
-     * A gentle release adds nothing at all — the list stays where it was let go
-     * of. A flick throws it, and flicking again while the last throw is still
-     * fresh throws it harder, which is how a list of two hundred applications is
-     * crossed in a few strokes instead of a few dozen.
+     * It leaves at the speed the finger had — the same rows a second, only
+     * measured in rows instead of pixels — and loses that speed smoothly, so a
+     * throw carries on from the drag rather than dropping to some pace of its
+     * own. A gentle release throws nothing at all: below [FLING_MIN] the column
+     * simply settles where it was let go of. Flicking again while the last throw
+     * is still fresh leaves faster still, which is how two hundred applications
+     * are crossed in a few strokes instead of a few dozen.
      */
     private fun flingColumn(velocityY: Float) {
         val speed = abs(velocityY)
         val now = SystemClock.uptimeMillis()
-        if (speed < FLING_MIN) {
+        if (speed < FLING_MIN || itemSpacing <= 0f) {
             flingStreak = 0
             return
         }
-        val direction = if (velocityY < 0) 1 else -1
-        flingStreak = if (now - flingStamp < FLING_STREAK_WINDOW && direction == inertialDirection) {
+        // Up the screen is down the list.
+        val direction = if (velocityY < 0) 1f else -1f
+        flingStreak = if (now - flingStamp < FLING_STREAK_WINDOW &&
+            direction.toInt() == flingDirection
+        ) {
             min(flingStreak + 1, 4)
         } else {
             0
         }
         flingStamp = now
-        inertialDirection = direction
-        val rows = (speed - FLING_MIN) / 620f
-        inertialSteps = (rows * (1f + flingStreak)).toInt().coerceIn(1, 60)
-        inertialDelay = (52L - flingStreak * 8L).coerceAtLeast(16L)
-        postDelayed(inertialScroll, inertialDelay)
+        flingDirection = direction.toInt()
+        glideVelocity = direction * (speed / itemSpacing) * (1f + flingStreak * 0.6f)
+        invalidate()
+    }
+
+    /** Ends a coast, leaving the column to settle on the row it reached. */
+    private fun stopGlide() {
+        if (glideVelocity == 0f) return
+        glideVelocity = 0f
+        invalidate()
+    }
+
+    /**
+     * Carries a coasting column one frame further. Returns true while there is
+     * still a coast to carry.
+     *
+     * The cursor follows the rows going by rather than leading them, exactly as
+     * it does under a finger: the column is somewhere between two rows at any
+     * moment, and the nearest one is what is selected.
+     */
+    private fun glide(step: Float): Boolean {
+        if (glideVelocity == 0f) return false
+        val items = activeItems()
+        if (items.size < 2 || itemSpacing <= 0f || step <= 0f) {
+            stopGlide()
+            return false
+        }
+        val wanted = activePos() + glideVelocity * step
+        val reached = wanted.coerceIn(0f, items.size - 1f)
+        setActivePos(reached)
+        val next = reached.roundToInt().coerceIn(0, items.size - 1)
+        val current = activeIndex()
+        if (next != current) {
+            setActiveIndex(next)
+            rowPassed(next > current)
+            resetMarquee()
+        }
+        indexAwake = SystemClock.uptimeMillis()
+        glideVelocity *= exp(-FLING_DECAY * step)
+        // The ends of the list stop a coast, and so does the last of its speed.
+        if (reached != wanted || abs(glideVelocity) < FLING_STOP) stopGlide()
+        return true
+    }
+
+    /**
+     * The tick of one row going past while the column is moving continuously.
+     *
+     * A fast coast crosses a row every few frames, and a tick each time would be
+     * a rattle rather than feedback, so at speed the ticks thin out. A single
+     * deliberate move is not this and is never thinned.
+     */
+    private fun rowPassed(down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastRowTick < ROW_TICK_GAP) return
+        lastRowTick = now
+        callbacks?.onSound(if (down) SOUND_MOVE_DOWN else SOUND_MOVE)
+        haptic()
     }
 
     private fun activeItems(): List<XmbItem> = when {
@@ -2010,21 +2098,19 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     }
 
-    /** False when the cursor was already at that end of the column. */
-    private fun moveVertical(delta: Int): Boolean {
+    private fun moveVertical(delta: Int) {
         stopEditingSlider()
         val items = activeItems()
-        if (items.isEmpty()) return false
+        if (items.isEmpty()) return
         val current = activeIndex()
         val next = (current + delta).coerceIn(0, items.size - 1)
-        if (next == current) return false
+        if (next == current) return
         setActiveIndex(next)
         callbacks?.onSound(if (delta > 0) SOUND_MOVE_DOWN else SOUND_MOVE)
         haptic()
         resetMarquee()
         wakeIndexBar()
         invalidate()
-        return true
     }
 
     private fun moveHorizontal(delta: Int) {
