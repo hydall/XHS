@@ -263,6 +263,9 @@ class MenuBuilder(
             glyph = Glyphs.APPS,
             action = XmbAction.Submenu { categoryLabelItems() }
         ),
+        toggle("th_index_bar", R.string.th_index_bar, Glyphs.HASH, prefs.indexBar) {
+            prefs.indexBar = it
+        },
         XmbItem(
             id = "th_background",
             label = s(R.string.th_background),

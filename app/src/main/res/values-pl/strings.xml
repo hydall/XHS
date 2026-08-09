@@ -26,6 +26,7 @@
     <string name="th_control">Tryb sterowania</string>
     <string name="th_categories">Kategorie</string>
     <string name="th_category_labels">Podpisy kategorii</string>
+    <string name="th_index_bar">Indeks alfabetyczny</string>
     <string name="th_color">Kolor tła</string>
     <string name="th_daynight">Dzień / Noc</string>
     <string name="th_wave_speed">Szybkość fali</string>
