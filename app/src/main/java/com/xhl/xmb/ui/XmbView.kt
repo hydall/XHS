@@ -70,6 +70,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         private const val AXIS_NONE = 0
         private const val AXIS_X = 1
         private const val AXIS_Y = 2
+
+        private const val ELLIPSIS = "…"
     }
 
     var callbacks: Callbacks? = null
@@ -227,6 +229,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private val dst = RectF()
     private val clockPanelPath = Path()
     private val submenuArrowPath = Path()
+
+    /** Scratch buffer of the lines one label was folded into, see [wrapText]. */
+    private val wrapped = ArrayList<String>(2)
 
     // ------------------------------------------------------------ animation
 
@@ -825,7 +830,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
             val item = items[i]
 
-            val rowClipRight = if (active) width - 24f * scale else itemX + catSpacing - 14f * scale
+            // The column in front reaches to the edge of the screen, minus
+            // whatever the display keeps for itself there, so a folded name is
+            // measured against the width it is really given.
+            val rowClipRight =
+                if (active) width - 24f * scale - insetRight
+                else itemX + catSpacing - 14f * scale
 
             if (!tapMode && sel > 0.02f) {
                 drawGlow(canvas, itemX, y, itemIconSel * 2.6f, rowAlpha * sel * 0.5f)
@@ -918,27 +928,43 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             selectionGlowRunning = true
         }
 
-        val baseline = if (hasSub) centerY - 3f * scale else centerY + labelPaint.textSize * 0.36f
         val available = clipRight - labelX
-        val textWidth = labelPaint.measureText(item.label)
+        // The column the user is in owns the width up to the edge of the screen,
+        // so a name too long for it is folded onto a second line instead of
+        // being cut off by that edge. The columns behind it are a different
+        // matter: they are meant to slide under their neighbour, so their names
+        // keep being cut where the next column starts.
+        val lines = wrapText(labelPaint, item.label, available, if (active) 2 else 1)
+        val lineHeight = labelPaint.textSize * 1.02f
+        // A second line grows around the row rather than pushing it down: half
+        // of it goes above the single line baseline, and the other half takes
+        // the value written under the name with it.
+        val spread = (lines.size - 1) * lineHeight / 2f
+        val baseline =
+            (if (hasSub) centerY - 3f * scale else centerY + labelPaint.textSize * 0.36f) - spread
 
         val saved = canvas.save()
         canvas.clipRect(labelX, centerY - itemSpacing, clipRight, centerY + itemSpacing)
 
-        if (active && sel > 0.97f && textWidth > available) {
-            // the selected label scrolls, exactly like a long game title on the bar
-            marqueeRunning = true
-            val elapsed = SystemClock.uptimeMillis() - marqueeStart
-            val gap = 70f * scale
-            val cycle = textWidth + gap
-            val shift = if (elapsed < 1300L) 0f
-            else ((elapsed - 1300L) / 1000f * 55f * scale) % cycle
-            canvas.drawText(item.label, labelX - shift, baseline, labelPaint)
-            if (shift > 0f) {
-                canvas.drawText(item.label, labelX - shift + cycle, baseline, labelPaint)
+        for (i in lines.indices) {
+            val line = lines[i]
+            val lineY = baseline + i * lineHeight
+            // A single word can still be wider than the row it is folded into;
+            // the selected one scrolls, like a long game title on the bar.
+            if (active && sel > 0.97f && labelPaint.measureText(line) > available) {
+                marqueeRunning = true
+                val elapsed = SystemClock.uptimeMillis() - marqueeStart
+                val gap = 70f * scale
+                val cycle = labelPaint.measureText(line) + gap
+                val shift = if (elapsed < 1300L) 0f
+                else ((elapsed - 1300L) / 1000f * 55f * scale) % cycle
+                canvas.drawText(line, labelX - shift, lineY, labelPaint)
+                if (shift > 0f) {
+                    canvas.drawText(line, labelX - shift + cycle, lineY, labelPaint)
+                }
+            } else {
+                canvas.drawText(line, labelX, lineY, labelPaint)
             }
-        } else {
-            canvas.drawText(item.label, labelX, baseline, labelPaint)
         }
 
         if (hasSub) {
@@ -949,30 +975,79 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             } else {
                 subPaint.clearShadowLayer()
             }
+            val subBaseline = centerY + subPaint.textSize + 6f * scale + spread
             canvas.drawText(
-                sub ?: "",
+                ellipsise(subPaint, sub ?: "", available, active),
                 labelX,
-                centerY + subPaint.textSize + 6f * scale,
+                subBaseline,
                 subPaint
             )
             slider?.takeIf { editing }?.let {
-                drawSlider(canvas, it, labelX, centerY, clipRight, alpha * emphasis)
+                drawSlider(canvas, it, labelX, subBaseline + 13f * scale, clipRight, alpha * emphasis)
             }
         }
         canvas.restoreToCount(saved)
+    }
+
+    /**
+     * Folds [text] into at most [maxLines] lines no wider than [available],
+     * breaking on spaces where there are any and inside a word when a single
+     * one is longer than the row. Whatever is left over is kept whole on the
+     * last line: a name that does not fit even folded is scrolled past the edge
+     * rather than thrown away.
+     *
+     * The list is reused between calls, so it is only good until the next one.
+     */
+    private fun wrapText(paint: Paint, text: String, available: Float, maxLines: Int): List<String> {
+        wrapped.clear()
+        if (available <= 0f || maxLines <= 1) {
+            wrapped.add(text)
+            return wrapped
+        }
+        var start = 0
+        while (start < text.length) {
+            if (wrapped.size == maxLines - 1) {
+                wrapped.add(text.substring(start))
+                break
+            }
+            val fits = paint.breakText(text, start, text.length, true, available, null)
+            if (start + fits >= text.length) {
+                wrapped.add(text.substring(start))
+                break
+            }
+            var end = start + max(1, fits)
+            val space = text.lastIndexOf(' ', end - 1)
+            if (space > start) end = space
+            wrapped.add(text.substring(start, end).trimEnd())
+            start = end
+            while (start < text.length && text[start] == ' ') start++
+        }
+        if (wrapped.isEmpty()) wrapped.add(text)
+        return wrapped
+    }
+
+    /**
+     * The value written under a name is never folded — one line is what it is
+     * for — so it is cut short with an ellipsis instead of running off the edge.
+     */
+    private fun ellipsise(paint: Paint, text: String, available: Float, active: Boolean): String {
+        if (!active || available <= 0f || paint.measureText(text) <= available) return text
+        val room = available - paint.measureText(ELLIPSIS)
+        if (room <= 0f) return ELLIPSIS
+        val fits = paint.breakText(text, 0, text.length, true, room, null)
+        return text.substring(0, fits).trimEnd() + ELLIPSIS
     }
 
     private fun drawSlider(
         canvas: Canvas,
         slider: XmbAction.Slider,
         left: Float,
-        centerY: Float,
+        y: Float,
         clipRight: Float,
         alpha: Float
     ) {
         val right = min(clipRight - 8f * scale, left + 250f * scale)
         if (right <= left) return
-        val y = centerY + 34f * scale
         val fraction = ((slider.value() - slider.minimum).toFloat() /
             (slider.maximum - slider.minimum).toFloat()).coerceIn(0f, 1f)
         sliderTrackPaint.strokeWidth = 3f * scale
