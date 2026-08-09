@@ -9,8 +9,23 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    # Ключ по умолчанию лежит в репозитории (signing/xmb.jks). Если в настройках
+    # репозитория заведён секрет KEYSTORE_BASE64 — подписываем им, а сборку для
+    # этого менять не нужно: она читает переменные XMB_KEYSTORE_*. Секреты
+    # попадают сюда через env, потому что в `if` у шага контекст secrets не виден.
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
     steps:
       - uses: actions/checkout@v4
+        with:
+          # versionCode — это число коммитов, а неполный клон даёт единицу и
+          # откатил бы версию назад. История нужна целиком.
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -24,26 +39,63 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Unpack the signing key from secrets, if there is one
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/xmb.jks"
+          {
+            echo "XMB_KEYSTORE_FILE=$RUNNER_TEMP/xmb.jks"
+            echo "XMB_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "XMB_KEY_ALIAS=$KEY_ALIAS"
+            echo "XMB_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+
+      # Неподписанная сборка или откатившийся versionCode замечаются уже на
+      # телефоне, при установке. Пусть ломается здесь.
+      - name: Check the signature and the version of the APK
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          BUILD_TOOLS=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")
+          "$BUILD_TOOLS/apksigner" verify --print-certs --verbose "$APK"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | head -1
+          # versionCode считается по числу коммитов; единица означает, что история
+          # до сборки не доехала и обновление на телефон уже не встанет.
+          VERSION_CODE=$("$BUILD_TOOLS/aapt2" dump badging "$APK" \
+            | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          echo "versionCode=$VERSION_CODE"
+          if [ "$VERSION_CODE" -le 1 ]; then
+            echo "::error::versionCode is $VERSION_CODE — git history did not reach the build"
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: xmb-launcher-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: xmb-launcher-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
       - name: Publish APK as a release
         if: github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: xmb-debug-latest
-          name: XMB Launcher (debug build)
+          tag_name: xmb-latest
+          name: XMB Launcher
           body: |
-            Debug build of the XMB launcher, built from `${{ github.sha }}`.
-            Install with `adb install -r app-debug.apk`, or download it on the
-            phone and allow installation from unknown sources.
-          files: app/build/outputs/apk/debug/app-debug.apk
-          prerelease: true
-          make_latest: false
+            Сборка из `${{ github.sha }}`.
+
+            Подписана постоянным ключом, поэтому ставится поверх предыдущей —
+            удалять лаунчер больше не нужно. Один раз удалить всё же придётся,
+            если сейчас стоит старая debug-сборка: она подписана другим ключом,
+            и Android откажется её обновлять.
+
+            Установка: скачать APK на телефон и разрешить установку из
+            неизвестных источников, либо `adb install -r app-release.apk`.
+          files: app/build/outputs/apk/release/app-release.apk
+          prerelease: false
+          make_latest: true

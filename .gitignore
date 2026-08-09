@@ -9,5 +9,11 @@ captures/
 *.apk
 *.aab
 *.keystore
+# Ключ сборки (signing/xmb.jks) лежит в репозитории — им подписаны все сборки,
+# иначе обновление не встанет поверх установленного. А вот свой ключ, если он
+# подставляется через signing/keystore.properties, сюда попасть не должен.
+signing/keystore.properties
+signing/*.p12
+!signing/xmb.jks
 !gradle/wrapper/gradle-wrapper.jar
 .DS_Store
