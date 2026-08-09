@@ -90,6 +90,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         /** How long a thrown column stays willing to be thrown again, harder. */
         private const val FLING_STREAK_WINDOW = 700L
+
+        /**
+         * How long the alphabet strip stays out after the list stopped moving.
+         * Long enough to be reached for, short enough not to sit on the wave.
+         */
+        private const val INDEX_HOLD = 1_500L
     }
 
     var callbacks: Callbacks? = null
@@ -182,6 +188,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * A jump list over a long column of applications: one entry per initial the
      * column actually uses, everything that does not start with a letter
      * gathered under a single hash at the top. Off unless it is asked for.
+     *
+     * It belongs to the scrolling and not to the screen: it comes out when the
+     * column starts moving, stays out long enough to be reached for, and then
+     * fades away again, so the bar is left alone the rest of the time.
      */
     var indexBar: Boolean = false
         set(value) {
@@ -189,6 +199,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             field = value
             indexScrubbing = false
             indexInset = 0f
+            indexFade = 0f
             invalidate()
         }
 
@@ -202,8 +213,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var indexScrubbing = false
     /** The entry the finger is on, so running down the strip is heard once a letter. */
     private var indexAt = -1
-    /** What the strip takes off the right edge, so no label runs under it. */
+    /**
+     * What the strip takes off the right edge, so no label runs under it. It is
+     * kept for as long as the column could show a strip at all, fade or no fade:
+     * a name that reflowed every time the strip came and went would be worse
+     * than a name that is a letter shorter throughout.
+     */
     private var indexInset = 0f
+    /** How far out the strip is: 0 gone, 1 fully there. */
+    private var indexFade = 0f
+    /** When the column last moved, which is what the strip comes out for. */
+    private var indexAwake = -INDEX_HOLD
+    private var indexFadeRunning = false
 
     // --------------------------------------------------------------- layout
 
@@ -864,8 +885,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         // Measured before the columns are drawn, so no name runs under the strip,
         // and drawn after the clock, which owns the corner it starts below.
-        val showIndex = indexBarShown()
-        indexInset = if (showIndex) indexBarWidth() else 0f
+        val indexAvailable = indexBarAvailable()
+        indexInset = if (indexAvailable) indexBarWidth() else 0f
+        val indexWanted = indexAvailable &&
+            (indexScrubbing || SystemClock.uptimeMillis() - indexAwake < INDEX_HOLD)
+        indexFade = approach(indexFade, if (indexWanted) 1f else 0f, step, 11f)
+        // The wait before the strip goes is counted in frames like everything
+        // else here, so the view has to keep drawing while it is out.
+        indexFadeRunning = indexWanted || indexFade > 0.004f
 
         if (categories.isNotEmpty() && menuFade > 0.004f) {
             val open = min(1f, depthPos)
@@ -921,9 +948,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         if (showClock) drawClock(canvas) else clockBounds.setEmpty()
 
-        if (showIndex) drawIndexBar(canvas) else indexBounds.setEmpty()
+        if (indexFade > 0.004f) drawIndexBar(canvas, indexFade) else indexBounds.setEmpty()
 
-        if (animating || marqueeRunning || selectionGlowRunning || searchCaretRunning) {
+        if (animating || marqueeRunning || selectionGlowRunning || searchCaretRunning ||
+            indexFadeRunning
+        ) {
             postInvalidateOnAnimation()
         }
     }
@@ -1173,7 +1202,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                         RectF(
                             itemX - itemIconSel * 0.9f,
                             rowCenter(d - 0.5f),
-                            rowClipRight,
+                            // The row keeps the whole width it ever had: the
+                            // strip only shortens the name, and while it is away
+                            // its edge of the screen is the row's again. A strip
+                            // that is out takes the touch before this is read.
+                            rowClipRight + indexInset,
                             rowCenter(d + 0.5f)
                         ),
                         i,
@@ -1594,11 +1627,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     /**
-     * Whether the strip is worth drawing at all: it belongs to a list of
+     * Whether this column has a strip at all: it belongs to a list of
      * applications too long for the screen. There is nothing to jump around in a
      * settings column, and nothing to jump to in a list already all in view.
+     *
+     * Being available is not being on screen — see [indexFade].
      */
-    private fun indexBarShown(): Boolean {
+    private fun indexBarAvailable(): Boolean {
         if (!indexBar || width <= 0 || itemSpacing <= 0f) return false
         // What the search found is ordered by how well it matches, not by name,
         // so there is no alphabet to run down there.
@@ -1611,7 +1646,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun indexBarWidth(): Float = 34f * scale
 
-    private fun drawIndexBar(canvas: Canvas) {
+    private fun drawIndexBar(canvas: Canvas, fade: Float) {
         val entries = indexEntriesFor(activeItems())
         if (entries.isEmpty()) {
             indexBounds.setEmpty()
@@ -1640,10 +1675,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             val on = i == current
             if (on) {
                 swatchPaint.color = Color.WHITE
-                swatchPaint.alpha = if (indexScrubbing) 70 else 40
+                swatchPaint.alpha = ((if (indexScrubbing) 70f else 40f) * fade).toInt()
                 canvas.drawCircle(centerX, cy, spacing * 0.5f, swatchPaint)
             }
-            val alpha = if (on) 255 else 130
+            val alpha = ((if (on) 255f else 130f) * fade).toInt().coerceIn(0, 255)
             if (entry.hash) {
                 val cache = glyphCache ?: continue
                 val side = spacing * (if (on) 0.84f else 0.72f) * cache.overscan
@@ -1677,7 +1712,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun handleIndexBarTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (indexBounds.isEmpty || !indexBarShown()) return false
+                // Only a strip that is actually on screen can be grabbed: while
+                // it is away, the right edge belongs to the rows behind it.
+                if (indexBounds.isEmpty || indexFade < 0.35f || !indexBarAvailable()) return false
                 val grab = 14f * scale
                 if (event.x < indexBounds.left - grab ||
                     event.y < indexBounds.top - grab ||
@@ -1700,16 +1737,31 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (indexScrubbing) {
                 indexScrubbing = false
-                invalidate()
+                // The wait starts when the finger leaves, not when it last
+                // crossed a letter: a finger resting on one must not take the
+                // strip away with it as it lifts.
+                wakeIndexBar()
                 return true
             }
         }
         return indexScrubbing
     }
 
+    /**
+     * The column moved, so the strip comes out — or stays out a while longer.
+     * Called from everything that scrolls: the finger, the throw, the D-pad and
+     * the strip itself.
+     */
+    private fun wakeIndexBar() {
+        if (!indexBar) return
+        indexAwake = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
     /** Puts the column on the group the finger is on, without travelling there. */
     private fun scrubIndex(y: Float) {
         stopEditingSlider()
+        wakeIndexBar()
         val entries = indexEntriesFor(activeItems())
         if (entries.isEmpty() || indexBounds.height() <= 0f) return
         val spacing = indexBounds.height() / entries.size
@@ -1847,6 +1899,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (items.isEmpty()) return
         val pos = (dragAnchor + accY / itemSpacing).coerceIn(0f, items.size - 1f)
         setActivePos(pos)
+        wakeIndexBar()
         val next = pos.roundToInt().coerceIn(0, items.size - 1)
         val current = activeIndex()
         if (next != current) {
@@ -1969,6 +2022,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         callbacks?.onSound(if (delta > 0) SOUND_MOVE_DOWN else SOUND_MOVE)
         haptic()
         resetMarquee()
+        wakeIndexBar()
         invalidate()
         return true
     }
