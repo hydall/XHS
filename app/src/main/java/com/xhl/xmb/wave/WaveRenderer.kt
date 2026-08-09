@@ -1,8 +1,10 @@
 package com.xhl.xmb.wave
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -34,6 +36,9 @@ class WaveRenderer : GLSurfaceView.Renderer {
         const val RES = SplineSettings.GRID_RESOLUTION
         const val TEX_W = SplineSettings.SPLINE_TEX_WIDTH
         const val TEX_H = SplineSettings.SPLINE_TEX_HEIGHT
+
+        /** Both ends of the backdrop gradient while it is only the dimming. */
+        val BLACK = floatArrayOf(0f, 0f, 0f)
     }
 
     // ------------------------------------------------------------- programs
@@ -45,6 +50,11 @@ class WaveRenderer : GLSurfaceView.Renderer {
     private var bgDir = 0
     private var bgTMin = 0
     private var bgTSpan = 0
+    private var bgAlpha = 0
+
+    private var texProgram = 0
+    private var texPos = 0
+    private var texDim = 0
 
     private var waveProgram = 0
     private var wavePos = 0
@@ -65,6 +75,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
 
     private val buffers = IntArray(4)
     private val textures = IntArray(1)
+    private val backdropTexture = IntArray(1)
     private var indexCount = 0
 
     // ---------------------------------------------------------------- state
@@ -92,6 +103,40 @@ class WaveRenderer : GLSurfaceView.Renderer {
     @Volatile var speed: Float = 1f
     @Volatile var intensity: Float = 1f
     @Volatile var particles: Boolean = true
+
+    /**
+     * True while the wave is drawn over the Android wallpaper. The gradient is
+     * then not drawn at all and the frame is cleared to nothing, so what the
+     * system draws below the launcher shows between the ribbons.
+     */
+    @Volatile var overWallpaper: Boolean = false
+
+    /** Black laid under the wave over the wallpaper, 0 to 1. */
+    @Volatile var wallpaperDim: Float = 0f
+
+    /**
+     * The blurred wallpaper to be drawn under the ribbons, or null while the
+     * wallpaper is left as the system draws it. Only the GL thread may upload
+     * it, so it is handed over here and taken by the next frame.
+     */
+    @Volatile private var pendingBackdrop: Bitmap? = null
+    @Volatile private var backdropDirty = false
+
+    /** GL thread only: whether the texture currently holds a wallpaper. */
+    private var backdropReady = false
+
+    /** What the frame was last cleared to, so the colour is only set on a change. */
+    private var clearedToNothing = false
+
+    /**
+     * The wallpaper, blurred, to be drawn under the wave instead of letting the
+     * system's own wallpaper show through it. Null puts the frame back to
+     * see-through. Called from the main thread.
+     */
+    fun setBackdrop(bitmap: Bitmap?) {
+        pendingBackdrop = bitmap
+        backdropDirty = true
+    }
 
     /**
      * [angleDeg] is stored the way the extracted `.dds` gradients store it, with
@@ -131,6 +176,15 @@ class WaveRenderer : GLSurfaceView.Renderer {
             bgDir = GLES30.glGetUniformLocation(bgProgram, "uDir")
             bgTMin = GLES30.glGetUniformLocation(bgProgram, "uTMin")
             bgTSpan = GLES30.glGetUniformLocation(bgProgram, "uTSpan")
+            bgAlpha = GLES30.glGetUniformLocation(bgProgram, "uAlpha")
+        }
+
+        texProgram = buildProgram(WaveShaders.BG_VERTEX, WaveShaders.BG_TEXTURE_FRAGMENT)
+        if (texProgram != 0) {
+            texPos = GLES30.glGetAttribLocation(texProgram, "aPos")
+            texDim = GLES30.glGetUniformLocation(texProgram, "uDim")
+            GLES30.glUseProgram(texProgram)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(texProgram, "uTex"), 1)
         }
 
         waveProgram = buildProgram(WaveShaders.WAVE_VERTEX, WaveShaders.WAVE_FRAGMENT)
@@ -165,8 +219,10 @@ class WaveRenderer : GLSurfaceView.Renderer {
         uploadFloats(buffers[3], particleSeeds())
 
         createSplineTexture()
+        createBackdropTexture()
 
         GLES30.glClearColor(0f, 0f, 0f, 1f)
+        clearedToNothing = false
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         lastNanos = 0L
@@ -192,14 +248,34 @@ class WaveRenderer : GLSurfaceView.Renderer {
         lastNanos = now
         phase += dt.coerceIn(0f, 0.1f) * speed
 
+        uploadBackdropIfNeeded()
+
+        val toNothing = overWallpaper
+        // A blurred wallpaper of our own covers the frame again: it is drawn
+        // here, under the ribbons, precisely because nothing above the wave's
+        // surface could blur the wallpaper without blurring the wave with it.
+        val drawsWallpaper = toNothing && backdropReady
+        val clearToNothing = toNothing && !drawsWallpaper
+        if (clearToNothing != clearedToNothing) {
+            clearedToNothing = clearToNothing
+            GLES30.glClearColor(0f, 0f, 0f, if (clearToNothing) 0f else 1f)
+        }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        GLES30.glDisable(GLES30.GL_BLEND)
-        drawBackground()
+
+        // Over the wallpaper the backdrop is only the dimming, and it is drawn
+        // over nothing rather than over the gradient, so it needs blending.
+        if (clearToNothing) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            blendOver()
+        } else {
+            GLES30.glDisable(GLES30.GL_BLEND)
+        }
+        if (drawsWallpaper) drawWallpaperBackdrop() else drawBackdrop(toNothing)
 
         updateSplineTexture()
 
         GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        blendOver()
         setWaveViewport()
         drawWave()
 
@@ -212,13 +288,36 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
-    private fun drawBackground() {
+    /**
+     * Laying one thing over another, where the colour drawn does not carry its
+     * own alpha. The alpha channel is added instead of taking the source alpha
+     * as its factor as well, which would square it: the frame would be left
+     * more see-through than what was drawn into it, and the wave would show the
+     * black behind the launcher through its own ribbons.
+     */
+    private fun blendOver() {
+        GLES30.glBlendFuncSeparate(
+            GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA,
+            GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+    }
+
+    /**
+     * What lies under the wave: the theme gradient when the wave is the whole
+     * background, and the dimming — the same quad, black and see-through —
+     * when the wallpaper is behind it. The dimming goes here rather than over
+     * the finished frame so that only the wallpaper is taken down by it.
+     */
+    private fun drawBackdrop(overWallpaper: Boolean) {
         if (bgProgram == 0) return
+        val alpha = if (overWallpaper) wallpaperDim.coerceIn(0f, 1f) else 1f
+        if (alpha <= 0f) return
         GLES30.glUseProgram(bgProgram)
-        val s = startColor
-        val e = endColor
+        val s = if (overWallpaper) BLACK else startColor
+        val e = if (overWallpaper) BLACK else endColor
         GLES30.glUniform3f(bgColorStart, s[0], s[1], s[2])
         GLES30.glUniform3f(bgColorEnd, e[0], e[1], e[2])
+        GLES30.glUniform1f(bgAlpha, alpha)
         GLES30.glUniform2f(bgDir, dirX, dirY)
         GLES30.glUniform1f(bgTMin, tMin)
         GLES30.glUniform1f(bgTSpan, tSpan)
@@ -228,6 +327,46 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glVertexAttribPointer(bgPos, 2, GLES30.GL_FLOAT, false, 8, 0)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glDisableVertexAttribArray(bgPos)
+    }
+
+    /**
+     * The blurred wallpaper, over the whole frame and opaque, with the dimming
+     * multiplied into it: what the wave then draws lies on top of both.
+     */
+    private fun drawWallpaperBackdrop() {
+        if (texProgram == 0) return
+        GLES30.glUseProgram(texProgram)
+        GLES30.glUniform1f(texDim, wallpaperDim.coerceIn(0f, 1f))
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, backdropTexture[0])
+
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffers[0])
+        GLES30.glEnableVertexAttribArray(texPos)
+        GLES30.glVertexAttribPointer(texPos, 2, GLES30.GL_FLOAT, false, 8, 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(texPos)
+        // The wave reads its displacement from unit zero, and leaves it bound.
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    /**
+     * Takes whatever the main thread last handed over. A wallpaper that could
+     * not be snapshotted arrives as null, and then the frame goes back to being
+     * see-through and the system's own wallpaper shows through it unblurred.
+     */
+    private fun uploadBackdropIfNeeded() {
+        if (!backdropDirty) return
+        backdropDirty = false
+        val bitmap = pendingBackdrop
+        if (bitmap == null || bitmap.isRecycled || backdropTexture[0] == 0) {
+            backdropReady = false
+            return
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, backdropTexture[0])
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        backdropReady = true
     }
 
     private fun updateSplineTexture() {
@@ -436,6 +575,30 @@ class WaveRenderer : GLSurfaceView.Renderer {
             GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R16F, TEX_W, TEX_H, 0,
             GLES30.GL_RED, GLES30.GL_FLOAT, displacementBuffer
         )
+    }
+
+    /**
+     * Empty to begin with: the blurred wallpaper is uploaded into it whenever
+     * one arrives, and after a lost context the one last handed over is asked
+     * for again.
+     */
+    private fun createBackdropTexture() {
+        GLES30.glGenTextures(1, backdropTexture, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, backdropTexture[0])
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR
+        )
+        backdropReady = false
+        backdropDirty = true
     }
 
     private fun uploadFloats(buffer: Int, data: FloatArray) {

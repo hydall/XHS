@@ -14,6 +14,27 @@ class Prefs(context: Context) {
         get() = sp.getString(K_THEME, XmbThemes.AUTO) ?: XmbThemes.AUTO
         set(v) = sp.edit().putString(K_THEME, v).apply()
 
+    /**
+     * 0 = the XMB wave, 1 = the wallpaper Android itself shows, 2 = the wave
+     * drawn over that wallpaper.
+     */
+    var backgroundMode: Int
+        get() = sp.getInt(K_BACKGROUND_MODE, BACKGROUND_WAVE)
+            .coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        set(v) = sp.edit().putInt(
+            K_BACKGROUND_MODE, v.coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        ).apply()
+
+    /** Percentage of black laid over the wallpaper. */
+    var wallpaperDim: Int
+        get() = sp.getInt(K_WALLPAPER_DIM, 35).coerceIn(0, 90)
+        set(v) = sp.edit().putInt(K_WALLPAPER_DIM, v.coerceIn(0, 90)).apply()
+
+    /** Percentage of the strongest blur applied to the wallpaper. */
+    var wallpaperBlur: Int
+        get() = sp.getInt(K_WALLPAPER_BLUR, 0).coerceIn(0, 100)
+        set(v) = sp.edit().putInt(K_WALLPAPER_BLUR, v.coerceIn(0, 100)).apply()
+
     /** 0 = slow, 1 = normal, 2 = fast */
     var waveSpeed: Int
         get() = sp.getInt(K_SPEED, 1).coerceIn(0, 2)
@@ -45,14 +66,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_LANDSCAPE, false)
         set(v) = sp.edit().putBoolean(K_LANDSCAPE, v).apply()
 
-    var showClock: Boolean
-        get() = sp.getBoolean(K_CLOCK, true)
-        set(v) = sp.edit().putBoolean(K_CLOCK, v).apply()
-
-    /** True shows the PS3-inspired panel; false keeps the compact clock. */
-    var originalClockStyle: Boolean
-        get() = sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)
-        set(v) = sp.edit().putBoolean(K_ORIGINAL_CLOCK_STYLE, v).apply()
+    /**
+     * The clock in the corner, as one setting: 0 = none, 1 = the PS3 panel,
+     * 2 = the compact modern one. It used to be a switch with a style beside
+     * it, and a launcher that has been updated is read back out of those two.
+     */
+    var clockMode: Int
+        get() {
+            val stored = sp.getInt(K_CLOCK_MODE, -1)
+            if (stored in CLOCK_OFF..CLOCK_MODERN) return stored
+            if (!sp.getBoolean(K_CLOCK, true)) return CLOCK_OFF
+            return if (sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)) CLOCK_ORIGINAL else CLOCK_MODERN
+        }
+        set(v) = sp.edit().putInt(K_CLOCK_MODE, v.coerceIn(CLOCK_OFF, CLOCK_MODERN)).apply()
 
     /** Percentage of the standard XMB text size. */
     var textSize: Int
@@ -74,6 +100,14 @@ class Prefs(context: Context) {
         get() = sp.getInt(K_CATEGORY_LABELS, LABELS_CURRENT).coerceIn(LABELS_CURRENT, LABELS_ALL)
         set(v) = sp.edit()
             .putInt(K_CATEGORY_LABELS, v.coerceIn(LABELS_CURRENT, LABELS_ALL)).apply()
+
+    /**
+     * The strip of initials down the right edge of a long application list.
+     * Off unless asked for: the bar is a jump list, not part of the cross.
+     */
+    var indexBar: Boolean
+        get() = sp.getBoolean(K_INDEX_BAR, false)
+        set(v) = sp.edit().putBoolean(K_INDEX_BAR, v).apply()
 
     /** 0 = the PS3 columns, 1 = Settings, the user's own columns and All applications. */
     var categoryMode: Int
@@ -187,6 +221,9 @@ class Prefs(context: Context) {
 
     companion object {
         const val K_THEME = "theme"
+        const val K_BACKGROUND_MODE = "background_mode"
+        const val K_WALLPAPER_DIM = "wallpaper_dim"
+        const val K_WALLPAPER_BLUR = "wallpaper_blur"
         const val K_SPEED = "wave_speed"
         const val K_AMOUNT = "wave_amount"
         const val K_DAY_NIGHT = "day_night"
@@ -194,6 +231,9 @@ class Prefs(context: Context) {
         const val K_SOUNDS = "sounds"
         const val K_FULLSCREEN = "fullscreen"
         const val K_LANDSCAPE = "landscape"
+        const val K_CLOCK_MODE = "clock_mode"
+
+        /** The two switches the clock was before, still read when it has not been set since. */
         const val K_CLOCK = "clock"
         const val K_ORIGINAL_CLOCK_STYLE = "original_clock_style"
         const val K_TEXT_SIZE = "text_size"
@@ -201,10 +241,15 @@ class Prefs(context: Context) {
         const val K_CONTROL_MODE = "control_mode"
         const val K_CATEGORY_MODE = "category_mode"
         const val K_CATEGORY_LABELS = "category_labels"
+        const val K_INDEX_BAR = "index_bar"
         const val K_CUSTOM_CATEGORIES = "custom_categories"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
         const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
+
+        const val BACKGROUND_WAVE = 0
+        const val BACKGROUND_WALLPAPER = 1
+        const val BACKGROUND_WAVE_ON_WALLPAPER = 2
 
         const val CONTROL_SWIPE = 0
         const val CONTROL_TAP = 1
@@ -214,6 +259,10 @@ class Prefs(context: Context) {
 
         const val LABELS_CURRENT = 0
         const val LABELS_ALL = 1
+
+        const val CLOCK_OFF = 0
+        const val CLOCK_ORIGINAL = 1
+        const val CLOCK_MODERN = 2
 
         const val APP_ICON_TV = 0
         const val APP_ICON_ROUND = 1

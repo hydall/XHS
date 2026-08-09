@@ -16,16 +16,9 @@
     <string name="users_home_app">Default home app</string>
 
     <!-- settings -->
-    <string name="st_theme">XHS Settings</string>
-    <string name="st_theme_sub">Appearance, wave, layout and sounds</string>
-    <string name="st_display">Display Settings</string>
-    <string name="st_sound">Sound Settings</string>
-    <string name="st_network">Network Settings</string>
-    <string name="st_bluetooth">Bluetooth Settings</string>
-    <string name="st_apps">Application Settings</string>
-    <string name="st_storage">Storage Settings</string>
-    <string name="st_datetime">Date and Time Settings</string>
-    <string name="st_language">Language Settings</string>
+    <string name="st_theme">Theme Settings</string>
+    <string name="st_interface">Interface Settings</string>
+    <string name="st_interface_sub">Control, clock, sizes and positions</string>
     <string name="st_system">System Settings</string>
     <string name="st_about">System Information</string>
 
@@ -33,6 +26,11 @@
     <string name="th_control">Control Mode</string>
     <string name="th_categories">Categories</string>
     <string name="th_category_labels">Category Labels</string>
+    <string name="th_index_bar">Alphabet Index</string>
+    <string name="th_wallpaper_dim">Dimming</string>
+    <string name="th_wallpaper_blur">Blur</string>
+    <string name="th_wallpaper_pick">Choose wallpaper</string>
+    <string name="th_wallpaper_pick_sub">Open the system wallpaper picker</string>
     <string name="th_color">Background Colour</string>
     <string name="th_daynight">Day / Night</string>
     <string name="th_wave_speed">Wave Speed</string>
@@ -41,8 +39,7 @@
     <string name="th_sound">Menu Sounds</string>
     <string name="th_fullscreen">Full Screen</string>
     <string name="th_landscape">Force Landscape</string>
-    <string name="th_clock">Show Clock</string>
-    <string name="th_clock_style">Original PS3 Clock</string>
+    <string name="th_clock">Clock</string>
     <string name="th_text_size">Text Size</string>
     <string name="th_icon_size">Icon Size</string>
     <string name="th_app_icon">Application Icon Style</string>
@@ -70,6 +67,8 @@
     <string name="value_selected">Selected</string>
     <string name="value_on">On</string>
     <string name="value_off">Off</string>
+    <string name="clock_original">Original PS3</string>
+    <string name="clock_modern">Modern</string>
     <string name="daynight_auto">Automatic</string>
     <string name="daynight_day">Day</string>
     <string name="daynight_night">Night</string>
@@ -100,6 +99,13 @@
     <string name="labels_current_sub">One name under the cross point, like the PS3</string>
     <string name="labels_all">Every category</string>
     <string name="labels_all_sub">A name under each icon on the bar</string>
+    <string name="background_wave">XMB wave</string>
+    <string name="background_wave_sub">The animated PS3 wave</string>
+    <string name="background_wallpaper">Android wallpaper</string>
+    <string name="background_wallpaper_sub">The wallpaper the system shows</string>
+    <string name="background_wave_on_wallpaper">Wave over wallpaper</string>
+    <string name="background_wave_on_wallpaper_sub">The wave, with the wallpaper between its ribbons</string>
+    <string name="percent">%1$d%%</string>
     <string name="category_standard">Standard</string>
     <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
     <string name="category_custom">My categories</string>
@@ -126,7 +132,7 @@
     <string name="cc_delete_confirm">Delete this category? The applications stay installed.</string>
     <string name="cc_assigned">In this category</string>
     <string name="cc_not_assigned">Not in this category</string>
-    <string name="cc_empty_sub">Add applications in Settings &gt; XHS Settings &gt; Categories</string>
+    <string name="cc_empty_sub">Add applications in Settings &gt; Categories</string>
 
     <!-- icon names -->
     <string name="icon_folder">Folder</string>
@@ -146,6 +152,14 @@
     <string name="icon_lock">Lock</string>
     <string name="icon_power">Power</string>
     <string name="icon_search">Search</string>
+
+    <!-- search -->
+    <string name="search_title">Search</string>
+    <string name="search_title_sub">Find an installed application</string>
+    <string name="search_hint">Search applications</string>
+    <string name="search_found">Found: %1$d</string>
+    <string name="search_empty">Nothing found</string>
+    <string name="search_empty_sub">No application is called “%1$s”</string>
 
     <!-- about -->
     <string name="about_model">Model</string>

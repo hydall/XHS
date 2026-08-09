@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
@@ -18,12 +19,18 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -41,6 +48,7 @@ import com.xhl.xmb.model.XmbCategory
 import com.xhl.xmb.model.XmbItem
 import com.xhl.xmb.theme.XmbThemes
 import com.xhl.xmb.ui.XmbView
+import com.xhl.xmb.wallpaper.WallpaperView
 import com.xhl.xmb.wave.WaveView
 import java.util.concurrent.Executors
 
@@ -50,13 +58,38 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     private lateinit var repository: AppRepository
     private lateinit var menu: MenuBuilder
     private lateinit var wave: WaveView
+    private lateinit var wallpaper: WallpaperView
     private lateinit var xmb: XmbView
+    /**
+     * Invisible field that owns the keyboard while the search is open. The
+     * search itself is drawn by [XmbView]; this only exists because the letters
+     * have to arrive from an input method, and one needs something to type in.
+     */
+    private lateinit var searchInput: EditText
     private val sound = XmbSound(this)
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     private var menuLoaded = false
+
+    /** Background mode, dimming and blur rolled into one, to spot a real change. */
+    private var backgroundState = -1
+
+    /** True between [onResume] and [onPause], so the wave is only run then. */
+    private var resumed = false
+
+    /**
+     * When the launcher last went out of sight, or 0 while it has not been
+     * away since it was last on screen. This is what tells a Home that brings
+     * the launcher back from an application from one asked for while it was
+     * already the thing on screen.
+     */
+    private var awaySince = 0L
+
+    /** The search is open and still waiting for its keyboard. */
+    private var keyboardWanted = false
+    private var keyboardTries = 0
 
     private val reload = Runnable { loadMenu(false) }
 
@@ -85,6 +118,14 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         sound.enabled = prefs.sounds
 
         window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        // The window is asked for its alpha channel once and for good, before
+        // it is ever handed to the window manager. Whether the frame is wiped
+        // before it is drawn into is settled the moment the window is attached
+        // and from this very format: a window that only turns see-through
+        // later on keeps drawing over whatever the buffer it was handed
+        // happens to still hold, which is the last thing anything drew into
+        // it. Wherever the launcher then draws nothing, that rubbish shows.
+        window.setFormat(PixelFormat.TRANSLUCENT)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val attributes = window.attributes
@@ -95,9 +136,17 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         val root = FrameLayout(this)
         wave = WaveView(this)
+        wallpaper = WallpaperView(this)
         xmb = XmbView(this)
         root.addView(
             wave,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        root.addView(
+            wallpaper,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -110,16 +159,24 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        searchInput = buildSearchInput()
+        root.addView(searchInput, FrameLayout.LayoutParams(1, 1))
         setContentView(root)
 
         xmb.callbacks = this
-        xmb.showClock = prefs.showClock
+        xmb.showClock = prefs.clockMode != Prefs.CLOCK_OFF
+        // Blurring under the wave is the wave's own business: the snapshot is
+        // made where it always was and handed down to it.
+        wallpaper.snapshotListener = { bitmap -> wave.setWallpaperBackdrop(bitmap) }
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _: View, insets: WindowInsetsCompat ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            xmb.setInsets(bars.top.toFloat(), bars.right.toFloat())
+            // The keyboard is only ever up during a search; the column is kept
+            // above it instead of being drawn behind it.
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            xmb.setInsets(bars.top.toFloat(), bars.right.toFloat(), ime.bottom.toFloat())
             insets
         }
 
@@ -147,6 +204,15 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onStop() {
         super.onStop()
+        // Out of sight: whatever the user does next, the Home that brings the
+        // launcher back is the one that only folds the columns.
+        awaySince = SystemClock.uptimeMillis()
+        // Whatever was searched for has been opened (or something else has):
+        // coming back home starts from the bar again, keyboard away. This is
+        // left until the launcher has really gone — a pause is also what the
+        // system does to it for the length of the Home animation, and closing
+        // there would take the search away the moment it was asked for.
+        xmb.closeSearch(false)
         try {
             unregisterReceiver(packageReceiver)
         } catch (t: Throwable) {
@@ -156,15 +222,43 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onResume() {
         super.onResume()
-        wave.onResume()
+        resumed = true
+        // Back on screen: from here on Home is being asked for from the
+        // launcher. Cleared behind the current message rather than in it,
+        // because the Home that brought the launcher back is delivered in the
+        // same transaction as this resume, and either one may run first; this
+        // way the intent always reads the flag as it was before coming back.
+        main.post { awaySince = 0L }
         applyTheme()
+        // Whether the platform is willing to blur can change while we are away
+        // (battery saver turns it off), so the background is laid out afresh.
+        // This is also what starts the wave back up, if it is the background.
+        backgroundState = -1
         applyDisplayPrefs()
+        // The wallpaper itself may well have been changed while we were away.
+        wallpaper.refresh()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
+        // A search opened by the Home gesture is still waiting for its keyboard.
+        if (keyboardWanted) scheduleKeyboard()
+    }
+
+    /**
+     * The end of the Home gesture: the launcher is back to being the window
+     * the user is talking to. A keyboard asked for before this point was asked
+     * for mid-gesture, and the gesture took it away again.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && keyboardWanted) {
+            keyboardTries = 0
+            scheduleKeyboard()
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         wave.onPause()
         main.removeCallbacks(clockTick)
     }
@@ -172,14 +266,44 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
+        wallpaper.release()
         sound.release()
         io.shutdownNow()
     }
 
+    /**
+     * Home, whether it is the button or the gesture.
+     *
+     * Coming back from an application it does what it always did: every open
+     * column folds back to the bar. Asking for Home while the launcher is
+     * already what is on screen, and the bar is already all there is, means
+     * something else is wanted — so the search over everything installed opens.
+     * Asking once more closes it again.
+     *
+     * The two are told apart by [awaySince], and not by whether the launcher
+     * happens to be resumed and focused at this instant: the system pauses it
+     * for the length of the Home animation, and the intent lands in the middle
+     * of that, so anything measured now describes the animation rather than
+     * where the user came from. Having been out of sight is what an application
+     * leaves behind, and that is what is asked about.
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // pressing Home while already home folds every open column back
-        xmb.resetToRoot()
+        val alreadyHome = !cameBackFromAnApp()
+        if (xmb.closeSearch()) return
+        val folded = xmb.resetToRoot()
+        if (!folded && alreadyHome) xmb.openSearch()
+    }
+
+    /**
+     * Whether this Home is the one fetching the launcher back from somewhere
+     * else. A stretch out of sight too short to have been an application is
+     * not counted: that is the system taking the launcher through a transition,
+     * not the user having been away.
+     */
+    private fun cameBackFromAnApp(): Boolean {
+        if (awaySince == 0L) return false
+        return SystemClock.uptimeMillis() - awaySince > AWAY_GRACE_MS
     }
 
     @Suppress("DEPRECATION")
@@ -203,14 +327,103 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAccent(theme.accent(night))
     }
 
+    /**
+     * Puts the chosen background behind the cross: the wave, the wallpaper
+     * Android itself shows, or the wave drawn over that wallpaper.
+     *
+     * The wallpaper is not drawn by the launcher. The window is made
+     * see-through and asks for the wallpaper behind it, so a live wallpaper
+     * keeps living and no permission is needed. What is stacked between the two
+     * is the wave's own surface, which the system composites below the window:
+     * with an alpha channel of its own it lets the wallpaper through wherever
+     * the ribbons are not.
+     *
+     * Dimming is a scrim drawn by [WallpaperView], or, with the wave over the
+     * wallpaper, by the wave itself under the ribbons. Blurring is done by the
+     * platform where it can (Android 12 and up), and by a snapshot in the view
+     * where it cannot — and under the wave by the wave, for the same reason the
+     * dimming is: everything above that surface would blur the wave with the
+     * wallpaper, so the snapshot goes down there instead of into the window.
+     */
+    private fun applyBackground() {
+        val mode = prefs.backgroundMode
+        val behindIsWallpaper = mode != Prefs.BACKGROUND_WAVE
+        val drawsWave = mode != Prefs.BACKGROUND_WALLPAPER
+        val waveOverWallpaper = behindIsWallpaper && drawsWave
+
+        val dim = if (behindIsWallpaper) prefs.wallpaperDim else 0
+        val blur = if (behindIsWallpaper) prefs.wallpaperBlur else 0
+
+        val state = (mode * 101 + blur) * 101 + dim
+        if (state == backgroundState) return
+        backgroundState = state
+
+        wave.visibility = if (drawsWave) View.VISIBLE else View.GONE
+        wallpaper.visibility = if (behindIsWallpaper) View.VISIBLE else View.GONE
+        // A wave nobody can see is a wave nobody has to compute.
+        if (drawsWave) { if (resumed) wave.onResume() } else wave.onPause()
+        wave.setOverWallpaper(waveOverWallpaper, dim / 100f)
+
+        if (behindIsWallpaper) {
+            // Nothing of ours goes behind the cross: the window carries no
+            // background of its own, and asks for the wallpaper below it.
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        } else {
+            // The wave covers the window, and black is what shows until it
+            // does. The window keeps its alpha channel either way — it is the
+            // background drawn here, not the format, that makes it opaque.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+        }
+
+        // Over the wave the dimming has already been drawn under the ribbons.
+        wallpaper.setDim(if (waveOverWallpaper) 0 else dim)
+        // The platform blur takes everything behind the window, the wave
+        // included, so under the wave it is not asked for at all: there the
+        // snapshot is what blurs, made here and drawn by the wave.
+        val windowBlur = applyWindowBlur(if (waveOverWallpaper) 0 else blur)
+        wallpaper.setBlur(blur, windowBlur, drawHere = !waveOverWallpaper)
+    }
+
+    /**
+     * Android 12 can blur whatever is behind the window, the wallpaper
+     * included, and a live wallpaper keeps moving under it. Returns true when
+     * the blur took, so the view knows it has nothing left to do itself.
+     */
+    private fun applyWindowBlur(percent: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val supported = try {
+            windowManager.isCrossWindowBlurEnabled
+        } catch (t: Throwable) {
+            false
+        }
+        val radius = if (supported) {
+            (percent / 100f * MAX_BLUR_DP * resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+        val attributes = window.attributes
+        if (radius > 0) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        }
+        attributes.blurBehindRadius = radius
+        window.attributes = attributes
+        return radius > 0
+    }
+
     private fun applyDisplayPrefs() {
+        applyBackground()
         wave.setWaveSpeed(prefs.waveSpeedFactor())
         wave.setWaveIntensity(prefs.waveAmountFactor())
         wave.setParticlesEnabled(prefs.particles)
-        xmb.showClock = prefs.showClock
-        xmb.originalClockStyle = prefs.originalClockStyle
+        xmb.showClock = prefs.clockMode != Prefs.CLOCK_OFF
+        xmb.originalClockStyle = prefs.clockMode == Prefs.CLOCK_ORIGINAL
         xmb.tapMode = prefs.controlMode == Prefs.CONTROL_TAP
         xmb.allCategoryLabels = prefs.categoryLabels == Prefs.LABELS_ALL
+        xmb.indexBar = prefs.indexBar
         xmb.setLayoutPreferences(
             prefs.textSize,
             prefs.iconSize,
@@ -220,10 +433,17 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.setAppIconMode(prefs.appIconMode)
         sound.enabled = prefs.sounds
 
-        requestedOrientation = if (prefs.forceLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // Android 8.0, and only that one, throws rather than shrugs when an
+        // activity that may show the wallpaper — which this one now may — asks
+        // for an orientation. There the launcher turns with the device.
+        try {
+            requestedOrientation = if (prefs.forceLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        } catch (t: IllegalStateException) {
+            // "Only fullscreen opaque activities can request orientation"
         }
 
         val controller: WindowInsetsControllerCompat =
@@ -296,6 +516,128 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onClockTapped(source: Rect) {
         launchIntent(clockIntent(), source)
     }
+
+    override fun onSearch(query: String): List<XmbItem> = menu.searchItems(query)
+
+    override fun onSearchOpened() {
+        searchInput.isFocusable = true
+        searchInput.isFocusableInTouchMode = true
+        searchInput.setText("")
+        searchInput.requestFocus()
+        // The window is left where it is: the column keeps itself above the
+        // keyboard by the insets, so nothing has to be panned out of the way.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        keyboardWanted = true
+        keyboardTries = 0
+        scheduleKeyboard()
+    }
+
+    override fun onSearchClosed() {
+        keyboardWanted = false
+        main.removeCallbacks(keyboardRequest)
+        inputMethodManager()?.hideSoftInputFromWindow(searchInput.windowToken, 0)
+        searchInput.setText("")
+        searchInput.clearFocus()
+        // Nothing else on screen is focusable, so the field is taken out of the
+        // way entirely: it must not catch the focus while the bar is back.
+        searchInput.isFocusableInTouchMode = false
+        searchInput.isFocusable = false
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+        xmb.requestFocus()
+    }
+
+    override fun onSearchKeyboard() {
+        if (!xmb.isSearchOpen) return
+        // Whatever has been typed stays: only the keyboard is asked for.
+        if (!searchInput.isFocusable) {
+            searchInput.isFocusable = true
+            searchInput.isFocusableInTouchMode = true
+        }
+        keyboardWanted = true
+        keyboardTries = 0
+        scheduleKeyboard()
+    }
+
+    /**
+     * Asks for the keyboard, later.
+     *
+     * The search is opened by the Home gesture, and that gesture takes the
+     * keyboard away as part of finishing: a keyboard asked for while the
+     * launcher is still coming to rest is put up and pulled straight back down.
+     * So the request waits for the launcher to be resumed and holding the
+     * focus, and then keeps asking until the keyboard is really there.
+     */
+    private fun scheduleKeyboard() {
+        main.removeCallbacks(keyboardRequest)
+        if (!keyboardWanted) return
+        main.postDelayed(keyboardRequest, KEYBOARD_SETTLE_MS)
+    }
+
+    private val keyboardRequest = object : Runnable {
+        override fun run() {
+            if (!keyboardWanted || !xmb.isSearchOpen) return
+            // Not settled yet. Coming to rest calls back here by itself, so
+            // there is nothing to retry from: this attempt simply stands down.
+            if (!resumed || !hasWindowFocus()) return
+            if (keyboardVisible()) return
+
+            if (!searchInput.hasFocus()) searchInput.requestFocus()
+            WindowCompat.getInsetsController(window, searchInput)
+                .show(WindowInsetsCompat.Type.ime())
+            // Explicitly, not implicitly: an implicit request is the one the
+            // system feels free to ignore.
+            inputMethodManager()?.showSoftInput(searchInput, 0)
+
+            keyboardTries++
+            if (keyboardTries < KEYBOARD_TRIES) main.postDelayed(this, KEYBOARD_RETRY_MS)
+        }
+    }
+
+    /**
+     * Whether the keyboard is up. Only Android 11 and up really knows; older
+     * versions answer no, which costs nothing but the handful of retries the
+     * request is capped at anyway.
+     */
+    private fun keyboardVisible(): Boolean =
+        ViewCompat.getRootWindowInsets(searchInput)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
+    /**
+     * The field the letters actually arrive in. It is one pixel wide and fully
+     * transparent: what the user sees of the query is painted by [XmbView].
+     */
+    private fun buildSearchInput(): EditText {
+        val input = EditText(this)
+        input.setSingleLine()
+        input.background = null
+        input.alpha = 0f
+        input.isCursorVisible = false
+        input.setTextColor(Color.TRANSPARENT)
+        input.setPadding(0, 0, 0, 0)
+        input.isFocusable = false
+        input.isFocusableInTouchMode = false
+        input.inputType = InputType.TYPE_CLASS_TEXT or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            InputType.TYPE_TEXT_VARIATION_FILTER
+        input.imeOptions = EditorInfo.IME_ACTION_SEARCH or
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                xmb.setSearchQuery(s?.toString().orEmpty())
+            }
+        })
+        // The keyboard's own Go key opens whatever the column is pointing at.
+        input.setOnEditorActionListener { _, _, _ ->
+            xmb.openSelected()
+            true
+        }
+        return input
+    }
+
+    private fun inputMethodManager(): InputMethodManager? =
+        getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
 
     /**
      * The clock application, found the way the platform describes it: whoever
@@ -376,6 +718,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun onCustomCategoriesChanged() {
         xmb.rebuild()
+    }
+
+    override fun openSearch() {
+        xmb.openSearch()
     }
 
     override fun createCustomCategory() {
@@ -464,6 +810,21 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     }
 
     private companion object {
+        /** Strongest wallpaper blur the window is asked for, in dp. */
+        const val MAX_BLUR_DP = 40f
+
+        /** Shorter than this out of sight is a transition, not a visit to an app. */
+        const val AWAY_GRACE_MS = 700L
+
+        /** Left for the Home gesture to finish before the keyboard is asked for. */
+        const val KEYBOARD_SETTLE_MS = 180L
+
+        /** Between one unanswered request for the keyboard and the next. */
+        const val KEYBOARD_RETRY_MS = 260L
+
+        /** How many times the keyboard is asked for before letting it be. */
+        const val KEYBOARD_TRIES = 6
+
         /** Tried in order when nothing answers the alarm intent. */
         val CLOCK_PACKAGES = listOf(
             "com.google.android.deskclock",
