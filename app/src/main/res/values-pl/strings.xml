@@ -53,6 +53,9 @@
     <string name="color_silver">Srebrny</string>
     <string name="color_magenta">Magenta</string>
     <string name="color_brown">Brązowy</string>
+    <string name="color_custom">Własny (RGB)</string>
+    <string name="color_custom_sub">Zmieszaj gradient z własnego koloru</string>
+    <string name="color_custom_use">Użyj tego koloru</string>
     <string name="value_selected">Wybrano</string>
     <string name="value_on">Wł.</string>
     <string name="value_off">Wył.</string>

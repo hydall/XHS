@@ -47,6 +47,12 @@ object XmbThemes {
 
     const val AUTO = "auto"
 
+    /** The gradient mixed in the RGB picker, out of the colour Prefs keeps. */
+    const val CUSTOM = "custom"
+
+    /** What the picker starts on: the blue of the console's own August. */
+    val DEFAULT_CUSTOM: Int = Color.rgb(33, 217, 255)
+
     /** Every gradient the console has, in month order. */
     private val MONTHS: List<XmbTheme> = listOf(
         XmbTheme(
@@ -123,14 +129,42 @@ object XmbThemes {
         addAll(MONTHS)
     }
 
-    fun byId(id: String): XmbTheme = presets.firstOrNull { it.id == id } ?: presets[0]
+    fun byId(id: String, customColor: Int): XmbTheme =
+        if (id == CUSTOM) custom(customColor)
+        else presets.firstOrNull { it.id == id } ?: presets[0]
 
     /** "Original" resolves to the gradient of the current month, like the console. */
-    fun resolve(id: String): XmbTheme {
-        if (id != AUTO) return byId(id)
+    fun resolve(id: String, customColor: Int): XmbTheme {
+        if (id != AUTO) return byId(id, customColor)
         val month = Calendar.getInstance().get(Calendar.MONTH).coerceIn(0, 11)
         return MONTHS[month]
     }
+
+    /**
+     * A gradient built out of one colour, the way the console's own are built
+     * rather than as a flat fill: by day the colour runs from a deep version of
+     * itself to the colour as it was picked, and by night the same hue is taken
+     * down to all but black, which is what every night gradient of the PS3 does.
+     * The angles are the ones of the August blue, the gradient the picker starts
+     * on. Everything else — the wave's tint, the selection halo, the swatch —
+     * follows from these four colours as it does for a preset.
+     */
+    fun custom(color: Int): XmbTheme {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        val h = hsv[0]
+        val s = hsv[1]
+        val v = hsv[2]
+        return XmbTheme(
+            CUSTOM, R.string.color_custom, R.string.color_custom_sub,
+            hsv(h, s * 1.15f, v * 0.3f), hsv(h, s, v), 62.5f,
+            hsv(h, s * 0.85f, v * 0.5f), hsv(h, s, v * 0.06f), 69.5f
+        )
+    }
+
+    private fun hsv(hue: Float, saturation: Float, value: Float): Int = Color.HSVToColor(
+        floatArrayOf(hue, saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
+    )
 
     /** dayNight: 0 = follow the clock, 1 = always day, 2 = always night. */
     fun isNight(dayNight: Int): Boolean = when (dayNight) {

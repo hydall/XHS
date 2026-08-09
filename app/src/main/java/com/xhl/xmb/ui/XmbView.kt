@@ -1445,7 +1445,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         alpha: Float
     ) {
         val a = (alpha * 255f).toInt().coerceIn(0, 255)
-        val swatch = item.swatch
+        val swatch = item.swatchOf?.invoke() ?: item.swatch
         if (swatch != null) {
             swatchPaint.color = swatch
             swatchPaint.alpha = a

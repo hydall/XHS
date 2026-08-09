@@ -2,6 +2,7 @@ package com.xhl.xmb.data
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
@@ -293,7 +294,7 @@ class MenuBuilder(
         XmbItem(
             id = "th_color",
             label = s(R.string.th_color),
-            sub = s(XmbThemes.byId(prefs.themeId).nameRes),
+            sub = s(XmbThemes.byId(prefs.themeId, prefs.customColor).nameRes),
             glyph = Glyphs.PALETTE,
             action = XmbAction.Submenu { colorItems() }
         ),
@@ -418,9 +419,10 @@ class MenuBuilder(
         else -> R.string.clock_original
     }
 
+    /** The twelve gradients of the console, "Original", and the mixed one. */
     private fun colorItems(): List<XmbItem> {
         val night = XmbThemes.isNight(prefs.dayNight)
-        return XmbThemes.presets.map { theme ->
+        val items = XmbThemes.presets.map { theme ->
             val selected = theme.id == prefs.themeId
             XmbItem(
                 id = "color_" + theme.id,
@@ -438,7 +440,65 @@ class MenuBuilder(
                 }
             )
         }
+        val mixed = prefs.themeId == XmbThemes.CUSTOM
+        return items + XmbItem(
+            id = "color_" + XmbThemes.CUSTOM,
+            label = s(R.string.color_custom),
+            sub = if (mixed) s(R.string.value_selected) else s(R.string.color_custom_sub),
+            current = mixed,
+            swatchOf = { XmbThemes.custom(prefs.customColor).swatch(XmbThemes.isNight(prefs.dayNight)) },
+            action = XmbAction.Submenu { customColorItems() }
+        )
     }
+
+    /**
+     * The RGB picker: the colour the gradient is mixed from, one channel to a
+     * row. Dragging a channel is also what picks the mixed gradient — the wave
+     * changes under the finger, so the background is the preview and there is
+     * nothing to confirm afterwards.
+     */
+    private fun customColorItems(): List<XmbItem> = listOf(
+        XmbItem(
+            id = "color_custom_use",
+            label = s(R.string.color_custom_use),
+            sub = hex(prefs.customColor),
+            current = prefs.themeId == XmbThemes.CUSTOM,
+            swatchOf = { prefs.customColor },
+            action = XmbAction.Command { useCustomColor() }
+        ),
+        channelItem("color_custom_r", R.string.color_red, 16),
+        channelItem("color_custom_g", R.string.color_green, 8),
+        channelItem("color_custom_b", R.string.color_blue, 0)
+    )
+
+    /** One channel of the mixed colour, 0 to 255, with a disc of that much of it. */
+    private fun channelItem(id: String, labelRes: Int, shift: Int): XmbItem = XmbItem(
+        id = id,
+        label = s(labelRes),
+        sub = channel(shift).toString(),
+        swatchOf = { channelSwatch(shift) },
+        action = XmbAction.Slider(0, 255, { channel(shift) }) { value ->
+            prefs.customColor =
+                (prefs.customColor and (0xff shl shift).inv()) or (value shl shift)
+            useCustomColor()
+        }
+    )
+
+    private fun channel(shift: Int): Int = (prefs.customColor shr shift) and 0xff
+
+    /** The channel on its own: how much red there is, in red. */
+    private fun channelSwatch(shift: Int): Int = Color.rgb(
+        if (shift == 16) channel(16) else 0,
+        if (shift == 8) channel(8) else 0,
+        if (shift == 0) channel(0) else 0
+    )
+
+    private fun useCustomColor() {
+        prefs.themeId = XmbThemes.CUSTOM
+        host.onThemeChanged()
+    }
+
+    private fun hex(color: Int): String = String.format(Locale.US, "#%06X", color and 0xffffff)
 
     // ------------------------------------------------------------ wallpaper
 

@@ -62,6 +62,9 @@
     <string name="color_silver">Silver</string>
     <string name="color_magenta">Magenta</string>
     <string name="color_brown">Brown</string>
+    <string name="color_custom">Custom (RGB)</string>
+    <string name="color_custom_sub">Mix the gradient from a colour of your own</string>
+    <string name="color_custom_use">Use this colour</string>
 
     <!-- values -->
     <string name="value_selected">Selected</string>
