@@ -87,6 +87,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      */
     private var awaySince = 0L
 
+    /** The search is open and still waiting for its keyboard. */
+    private var keyboardWanted = false
+    private var keyboardTries = 0
+
     private val reload = Runnable { loadMenu(false) }
 
     private val clockTick = object : Runnable {
@@ -232,6 +236,21 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         wallpaper.refresh()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
+        // A search opened by the Home gesture is still waiting for its keyboard.
+        if (keyboardWanted) scheduleKeyboard()
+    }
+
+    /**
+     * The end of the Home gesture: the launcher is back to being the window
+     * the user is talking to. A keyboard asked for before this point was asked
+     * for mid-gesture, and the gesture took it away again.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && keyboardWanted) {
+            keyboardTries = 0
+            scheduleKeyboard()
+        }
     }
 
     override fun onPause() {
@@ -501,14 +520,14 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         // The window is left where it is: the column keeps itself above the
         // keyboard by the insets, so nothing has to be panned out of the way.
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        main.post {
-            if (xmb.isSearchOpen) {
-                inputMethodManager()?.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
-            }
-        }
+        keyboardWanted = true
+        keyboardTries = 0
+        scheduleKeyboard()
     }
 
     override fun onSearchClosed() {
+        keyboardWanted = false
+        main.removeCallbacks(keyboardRequest)
         inputMethodManager()?.hideSoftInputFromWindow(searchInput.windowToken, 0)
         searchInput.setText("")
         searchInput.clearFocus()
@@ -519,6 +538,61 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
         xmb.requestFocus()
     }
+
+    override fun onSearchKeyboard() {
+        if (!xmb.isSearchOpen) return
+        // Whatever has been typed stays: only the keyboard is asked for.
+        if (!searchInput.isFocusable) {
+            searchInput.isFocusable = true
+            searchInput.isFocusableInTouchMode = true
+        }
+        keyboardWanted = true
+        keyboardTries = 0
+        scheduleKeyboard()
+    }
+
+    /**
+     * Asks for the keyboard, later.
+     *
+     * The search is opened by the Home gesture, and that gesture takes the
+     * keyboard away as part of finishing: a keyboard asked for while the
+     * launcher is still coming to rest is put up and pulled straight back down.
+     * So the request waits for the launcher to be resumed and holding the
+     * focus, and then keeps asking until the keyboard is really there.
+     */
+    private fun scheduleKeyboard() {
+        main.removeCallbacks(keyboardRequest)
+        if (!keyboardWanted) return
+        main.postDelayed(keyboardRequest, KEYBOARD_SETTLE_MS)
+    }
+
+    private val keyboardRequest = object : Runnable {
+        override fun run() {
+            if (!keyboardWanted || !xmb.isSearchOpen) return
+            // Not settled yet. Coming to rest calls back here by itself, so
+            // there is nothing to retry from: this attempt simply stands down.
+            if (!resumed || !hasWindowFocus()) return
+            if (keyboardVisible()) return
+
+            if (!searchInput.hasFocus()) searchInput.requestFocus()
+            WindowCompat.getInsetsController(window, searchInput)
+                .show(WindowInsetsCompat.Type.ime())
+            // Explicitly, not implicitly: an implicit request is the one the
+            // system feels free to ignore.
+            inputMethodManager()?.showSoftInput(searchInput, 0)
+
+            keyboardTries++
+            if (keyboardTries < KEYBOARD_TRIES) main.postDelayed(this, KEYBOARD_RETRY_MS)
+        }
+    }
+
+    /**
+     * Whether the keyboard is up. Only Android 11 and up really knows; older
+     * versions answer no, which costs nothing but the handful of retries the
+     * request is capped at anyway.
+     */
+    private fun keyboardVisible(): Boolean =
+        ViewCompat.getRootWindowInsets(searchInput)?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
     /**
      * The field the letters actually arrive in. It is one pixel wide and fully
@@ -734,6 +808,15 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         /** Shorter than this out of sight is a transition, not a visit to an app. */
         const val AWAY_GRACE_MS = 700L
+
+        /** Left for the Home gesture to finish before the keyboard is asked for. */
+        const val KEYBOARD_SETTLE_MS = 180L
+
+        /** Between one unanswered request for the keyboard and the next. */
+        const val KEYBOARD_RETRY_MS = 260L
+
+        /** How many times the keyboard is asked for before letting it be. */
+        const val KEYBOARD_TRIES = 6
 
         /** Tried in order when nothing answers the alarm intent. */
         val CLOCK_PACKAGES = listOf(

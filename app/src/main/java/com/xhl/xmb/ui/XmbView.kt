@@ -64,6 +64,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         fun onSearchOpened()
         /** The search is leaving: the host puts the keyboard away. */
         fun onSearchClosed()
+        /** The line being typed in was touched: the keyboard is asked for again. */
+        fun onSearchKeyboard()
     }
 
     companion object {
@@ -399,6 +401,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                         clockBounds.bottom.toInt()
                     )
                 )
+                return true
+            }
+            // The line being typed in owns the top of the search, in both
+            // control modes: touching it is how the keyboard is called back
+            // when the system decided not to put it up.
+            if (searchOpen && e.y < barY + catIconSel) {
+                callbacks?.onSearchKeyboard()
                 return true
             }
             if (tapMode) tapAt(e.x, e.y) else activateSelected()
