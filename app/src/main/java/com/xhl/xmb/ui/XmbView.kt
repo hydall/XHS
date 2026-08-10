@@ -277,6 +277,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var itemOffsetX = 0f
 
     private var glyphCache: GlyphCache? = null
+    /** Colour of the glass the glyphs are cut from, see [setGlassTint]. */
+    private var glassTint: Int = Color.WHITE
     private var iconCache: IconCache? = null
     private var glowBitmap: Bitmap? = null
 
@@ -614,6 +616,24 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
+    /**
+     * The colour the category and menu icons are made of glass in: what the
+     * wave behind them is showing, so the icons look like panes lit by it
+     * rather than like white stickers laid on top.
+     *
+     * The colour is baked into the bitmaps, so a change means a new cache. Only
+     * the glyphs are affected — an application keeps its own artwork.
+     */
+    fun setGlassTint(color: Int) {
+        if (glassTint == color) return
+        glassTint = color
+        val size = glyphCache?.renderSize ?: return
+        glyphCache?.clear()
+        glyphCache = GlyphCache(context, size, color)
+        syncPanel()
+        invalidate()
+    }
+
     fun setInsets(top: Float, right: Float, bottom: Float) {
         insetTop = top
         insetRight = right
@@ -878,9 +898,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // actually come out different. An icon cache thrown away and remade
         // reloads every application icon, and that is seen as a blink.
         val glyphSize = (catIconSel * 1.1f).toInt().coerceAtLeast(24)
-        if (glyphCache?.renderSize != glyphSize) {
-            glyphCache?.clear()
-            glyphCache = GlyphCache(context, glyphSize)
+        val glyphs = glyphCache
+        if (glyphs == null || glyphs.renderSize != glyphSize || glyphs.tint != glassTint) {
+            glyphs?.clear()
+            glyphCache = GlyphCache(context, glyphSize, glassTint)
         }
         val iconSize = (itemIconSel * 1.35f).toInt().coerceAtLeast(24)
         val icons = iconCache

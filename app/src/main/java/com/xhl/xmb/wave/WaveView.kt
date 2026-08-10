@@ -41,8 +41,8 @@ class WaveView(context: Context) : GLSurfaceView(context) {
             theme.start(night),
             theme.end(night),
             theme.angle(night),
-            theme.accent(night),
-            theme.waveColor(night)
+            theme.ribbonColor(night, false),
+            theme.ribbonColor(night, true)
         )
     }
 

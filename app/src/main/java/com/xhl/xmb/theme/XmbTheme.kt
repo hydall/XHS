@@ -54,6 +54,24 @@ class XmbTheme(
         return Color.HSVToColor(hsv)
     }
 
+    /**
+     * The colour the ribbons come out as on screen, which is not the same thing
+     * in the two backgrounds: over its own gradient the wave is all but white,
+     * the way the console draws it, and over the wallpaper it is the theme
+     * colour itself. Both lifts are the ones the wave shader applies, kept here
+     * so that whatever else wants the colour of the wave — the glass the icons
+     * are cut from — asks for it in one place instead of guessing.
+     */
+    fun ribbonColor(night: Boolean, overWallpaper: Boolean): Int =
+        if (overWallpaper) lift(waveColor(night), 0.15f) else lift(accent(night), 0.8f)
+
+    /** Mixes [color] into white: an empty channel comes out at [floor], a full one full. */
+    private fun lift(color: Int, floor: Float): Int = Color.rgb(
+        (255f * (floor + (1f - floor) * (Color.red(color) / 255f))).toInt().coerceIn(0, 255),
+        (255f * (floor + (1f - floor) * (Color.green(color) / 255f))).toInt().coerceIn(0, 255),
+        (255f * (floor + (1f - floor) * (Color.blue(color) / 255f))).toInt().coerceIn(0, 255)
+    )
+
     /** Disc shown next to the colour name in the picker. */
     fun swatch(night: Boolean): Int = end(night).let { e ->
         if (Color.red(e) + Color.green(e) + Color.blue(e) < 90) start(night) else e
