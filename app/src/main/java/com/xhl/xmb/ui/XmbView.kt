@@ -1039,7 +1039,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     columnAlpha,
                     1f,
                     targetDepth == 0 && c == catIndex && !searchOpen,
-                    if (c == catIndex) depthPos else 0f
+                    labelFocus(c - catPos) * (1f - open)
                 )
             }
 
@@ -1060,7 +1060,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                     alpha,
                     expand,
                     level == targetDepth && !searchOpen,
-                    (depthPos - level).coerceIn(0f, 1f)
+                    1f - (depthPos - level).coerceIn(0f, 1f)
                 )
                 if (depthPos >= level - 0.996f) {
                     drawSubmenuArrow(canvas, level - 1, alpha * expand)
@@ -1103,7 +1103,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             fade,
             fade,
             searchOpen,
-            0f
+            1f
         )
     }
 
@@ -1245,7 +1245,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         alpha: Float,
         expand: Float,
         active: Boolean,
-        submenuOpen: Float
+        textFocus: Float
     ) {
         if (items.isEmpty()) return
         val itemX = x + itemOffsetX
@@ -1271,11 +1271,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         } else {
             0f
         }
-        // A column whose sub column is open stays where it is, to the left of
-        // its child; the names give way instead. The row the sub column grew
-        // out of and everything around it are left as a strip of icons, so the
-        // words on screen belong to the sub column alone.
-        val textFade = 1f - min(1f, submenuOpen)
+        // The names belong to the column standing on the cross point. A column
+        // leaving it — sideways towards its neighbour, or backwards behind the
+        // sub column it opened — gives them up on the way out and is left as a
+        // strip of icons, so the words on screen are never two columns' at once.
+        val textFade = textFocus.coerceIn(0f, 1f)
+        // It keeps the width it laid those names out at for as long as any of
+        // them is still legible. Narrowing them to the column the moment the
+        // cursor moved on is the cut the eye catches: the names would be chopped
+        // mid word while still fully lit. Cut where there is nothing left to cut.
+        val wideText = active || textFade > 0.004f
         // Centre of the row sitting [d] slots away from the cross point. Rows
         // above the category bar are offset by one slot; the offset is spread
         // over the preceding movement so labels and icons never jump when a row
@@ -1306,7 +1311,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // whatever the display keeps for itself there, so a folded name is
             // measured against the width it is really given.
             val rowClipRight =
-                if (active) width - 24f * scale - insetRight - indexInset
+                if (wideText) width - 24f * scale - insetRight - indexInset
                 else itemX + catSpacing - 14f * scale
 
             if (!tapMode && sel > 0.02f) {
@@ -1318,7 +1323,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             if (labelX < rowClipRight && textAlpha * textFade > 0.004f) {
                 drawItemText(
                     canvas, item, labelX, y, rowClipRight, sel, emphasis,
-                    textAlpha * textFade, active
+                    textAlpha * textFade, active, wideText
                 )
             }
 
@@ -1373,7 +1378,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         sel: Float,
         emphasis: Float,
         alpha: Float,
-        active: Boolean
+        active: Boolean,
+        wide: Boolean
     ) {
         val slider = item.action as? XmbAction.Slider
         val editing = slider != null && slider === editingSlider
@@ -1407,10 +1413,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val available = clipRight - labelX
         // The column the user is in owns the width up to the edge of the screen,
         // so a name too long for it is folded onto a second line instead of
-        // being cut off by that edge. The columns behind it are a different
-        // matter: they are meant to slide under their neighbour, so their names
-        // keep being cut where the next column starts.
-        val lines = wrapText(labelPaint, item.label, available, if (active) 2 else 1)
+        // being cut off by that edge. It is folded the same way while the column
+        // is handing that width back, so a name never reflows under a cursor
+        // that has already left. The columns behind it are a different matter:
+        // they are meant to slide under their neighbour, so their names keep
+        // being cut where the next column starts — by which point there is
+        // nothing of them left to read.
+        val lines = wrapText(labelPaint, item.label, available, if (wide) 2 else 1)
         val lineHeight = labelPaint.textSize * 1.02f
         // A second line grows around the row rather than pushing it down: half
         // of it goes above the single line baseline, and the other half takes
@@ -1453,7 +1462,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
             val subBaseline = centerY + subPaint.textSize + 6f * scale + spread
             canvas.drawText(
-                ellipsise(subPaint, sub ?: "", available, active),
+                ellipsise(subPaint, sub ?: "", available, wide),
                 labelX,
                 subBaseline,
                 subPaint
@@ -1506,8 +1515,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * The value written under a name is never folded — one line is what it is
      * for — so it is cut short with an ellipsis instead of running off the edge.
      */
-    private fun ellipsise(paint: Paint, text: String, available: Float, active: Boolean): String {
-        if (!active || available <= 0f || paint.measureText(text) <= available) return text
+    private fun ellipsise(paint: Paint, text: String, available: Float, wide: Boolean): String {
+        if (!wide || available <= 0f || paint.measureText(text) <= available) return text
         val room = available - paint.measureText(ELLIPSIS)
         if (room <= 0f) return ELLIPSIS
         val fits = paint.breakText(text, 0, text.length, true, room, null)
@@ -1928,6 +1937,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val room = textLeft + 260f * scale
         val limit = max(crossX * 0.35f, width - insetRight - indexInset - room)
         return min(0f, limit - (crossX + depthPos * catSpacing))
+    }
+
+    /**
+     * How much of its names a category still holds, [d] slots from the cross
+     * point.
+     *
+     * The names are handed over between the leaving column and the arriving one
+     * rather than shown side by side: they are gone by the halfway mark, which
+     * is exactly where the cursor changes hands and where the width a column is
+     * given changes with it. The cut that width implies therefore always falls
+     * on text that has already faded out, and the eye only ever reads the names
+     * of the column the bar is actually on.
+     */
+    private fun labelFocus(d: Float): Float {
+        val t = (1f - 2f * abs(d)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun fadeTop(y: Float): Float {
