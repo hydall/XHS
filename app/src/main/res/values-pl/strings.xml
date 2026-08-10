@@ -24,7 +24,7 @@
     <string name="th_wallpaper_blur">Rozmycie</string>
     <string name="th_wallpaper_pick">Wybierz tapetę</string>
     <string name="th_wallpaper_pick_sub">Otwórz systemowy wybór tapety</string>
-    <string name="th_color">Kolor tła</string>
+    <string name="th_color">Kolor fali i tła</string>
     <string name="th_daynight">Dzień / Noc</string>
     <string name="th_wave_speed">Szybkość fali</string>
     <string name="th_wave_amount">Intensywność fali</string>

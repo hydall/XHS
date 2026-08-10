@@ -200,6 +200,15 @@ class Prefs(context: Context) {
         get() = offsetPreference(K_ITEM_HORIZONTAL_OFFSET)
         set(v) = sp.edit().putInt(K_ITEM_HORIZONTAL_OFFSET, v.coerceIn(-120, 120)).apply()
 
+    /**
+     * Whether the night half of the theme is the one in use. Over the wallpaper
+     * there is no gradient to be day or night — only the ribbons carry the
+     * colour — and the switch is not offered there, so the colour is the one
+     * that was picked rather than what the clock would have made of it.
+     */
+    fun night(): Boolean =
+        backgroundMode != BACKGROUND_WAVE_ON_WALLPAPER && XmbThemes.isNight(dayNight)
+
     fun reset() {
         sp.edit().clear().apply()
     }

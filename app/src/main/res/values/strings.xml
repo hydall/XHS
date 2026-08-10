@@ -31,7 +31,7 @@
     <string name="th_wallpaper_blur">Blur</string>
     <string name="th_wallpaper_pick">Choose wallpaper</string>
     <string name="th_wallpaper_pick_sub">Open the system wallpaper picker</string>
-    <string name="th_color">Background Colour</string>
+    <string name="th_color">Wave and Background Colour</string>
     <string name="th_daynight">Day / Night</string>
     <string name="th_wave_speed">Wave Speed</string>
     <string name="th_wave_amount">Wave Intensity</string>

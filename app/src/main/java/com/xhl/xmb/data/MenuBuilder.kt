@@ -258,9 +258,10 @@ class MenuBuilder(
 
     /**
      * Everything the background is made of: which of the three it is, and then
-     * the settings that belong to the one in use. The colour and the day and
-     * night switch are the wave's own gradient, so they are only listed while
-     * that gradient is what is drawn — the PS3 background, the wave on its own.
+     * the settings that belong to the one in use. The colour is listed wherever
+     * the wave is drawn, since over the wallpaper it is the wave itself that is
+     * coloured; day and night belong to the gradient, which is only drawn with
+     * the PS3 background, the wave on its own.
      */
     private fun themeItems(): List<XmbItem> {
         val mode = prefs.backgroundMode
@@ -283,37 +284,38 @@ class MenuBuilder(
                 R.string.background_wallpaper_sub, Glyphs.PHOTO
             )
         )
-        if (mode == Prefs.BACKGROUND_WAVE) items.addAll(gradientItems())
+        if (mode != Prefs.BACKGROUND_WALLPAPER) items.add(colorItem())
+        if (mode == Prefs.BACKGROUND_WAVE) items.add(dayNightItem())
         if (mode != Prefs.BACKGROUND_WALLPAPER) items.addAll(waveItems())
         if (mode != Prefs.BACKGROUND_WAVE) items.addAll(wallpaperItems())
         return items
     }
 
-    /** The wave's own gradient: only drawn, and so only offered, without a wallpaper. */
-    private fun gradientItems(): List<XmbItem> = listOf(
-        XmbItem(
-            id = "th_color",
-            label = s(R.string.th_color),
-            sub = s(XmbThemes.byId(prefs.themeId, prefs.customColor).nameRes),
-            glyph = Glyphs.PALETTE,
-            action = XmbAction.Submenu { colorItems() }
-        ),
-        XmbItem(
-            id = "th_daynight",
-            label = s(R.string.th_daynight),
-            sub = s(
-                when (prefs.dayNight) {
-                    1 -> R.string.daynight_day
-                    2 -> R.string.daynight_night
-                    else -> R.string.daynight_auto
-                }
-            ),
-            glyph = Glyphs.POWER,
-            action = XmbAction.Command {
-                prefs.dayNight = (prefs.dayNight + 1) % 3
-                host.onThemeChanged()
+    /** The gradient with the wave on its own, the ribbons over the wallpaper. */
+    private fun colorItem(): XmbItem = XmbItem(
+        id = "th_color",
+        label = s(R.string.th_color),
+        sub = s(XmbThemes.byId(prefs.themeId, prefs.customColor).nameRes),
+        glyph = Glyphs.PALETTE,
+        action = XmbAction.Submenu { colorItems() }
+    )
+
+    /** Which half of the gradient is used; there is no gradient without the wave alone. */
+    private fun dayNightItem(): XmbItem = XmbItem(
+        id = "th_daynight",
+        label = s(R.string.th_daynight),
+        sub = s(
+            when (prefs.dayNight) {
+                1 -> R.string.daynight_day
+                2 -> R.string.daynight_night
+                else -> R.string.daynight_auto
             }
-        )
+        ),
+        glyph = Glyphs.POWER,
+        action = XmbAction.Command {
+            prefs.dayNight = (prefs.dayNight + 1) % 3
+            host.onThemeChanged()
+        }
     )
 
     /** Only good for the wave, so only listed while the wave is drawn. */
@@ -421,7 +423,7 @@ class MenuBuilder(
 
     /** The twelve gradients of the console, "Original", and the mixed one. */
     private fun colorItems(): List<XmbItem> {
-        val night = XmbThemes.isNight(prefs.dayNight)
+        val night = prefs.night()
         val items = XmbThemes.presets.map { theme ->
             val selected = theme.id == prefs.themeId
             XmbItem(
@@ -446,7 +448,7 @@ class MenuBuilder(
             label = s(R.string.color_custom),
             sub = if (mixed) s(R.string.value_selected) else s(R.string.color_custom_sub),
             current = mixed,
-            swatchOf = { XmbThemes.custom(prefs.customColor).swatch(XmbThemes.isNight(prefs.dayNight)) },
+            swatchOf = { XmbThemes.custom(prefs.customColor).swatch(prefs.night()) },
             action = XmbAction.Submenu { customColorItems() }
         )
     }
