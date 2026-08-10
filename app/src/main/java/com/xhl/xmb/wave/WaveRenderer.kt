@@ -95,6 +95,13 @@ class WaveRenderer : GLSurfaceView.Renderer {
     @Volatile private var startColor = floatArrayOf(0f, 0f, 0.37f)
     @Volatile private var endColor = floatArrayOf(0.13f, 0.85f, 1f)
     @Volatile private var tint = floatArrayOf(1f, 1f, 1f)
+
+    /**
+     * What the ribbons are tinted with over the wallpaper, where the gradient
+     * is not drawn: there the wave is the only thing carrying the theme, so it
+     * keeps far more of the colour than the console's near white wave does.
+     */
+    @Volatile private var overTint = floatArrayOf(1f, 1f, 1f)
     @Volatile private var dirX = 0.4617f
     @Volatile private var dirY = 0.887f
     @Volatile private var tMin = 0f
@@ -143,7 +150,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
      * y pointing down, so the direction runs against a y down uv and the ramp is
      * normalised over the corners of the unit square.
      */
-    fun setGradient(start: Int, end: Int, angleDeg: Float, accent: Int) {
+    fun setGradient(start: Int, end: Int, angleDeg: Float, accent: Int, waveColor: Int) {
         startColor = toVec(start)
         endColor = toVec(end)
         tint = toVec(accent).also {
@@ -151,6 +158,13 @@ class WaveRenderer : GLSurfaceView.Renderer {
             it[0] = 0.8f + 0.2f * it[0]
             it[1] = 0.8f + 0.2f * it[1]
             it[2] = 0.8f + 0.2f * it[2]
+        }
+        // Over the wallpaper the gradient is gone and that hint would be a white
+        // wave in every colour, so there the ribbons take the colour themselves.
+        overTint = toVec(waveColor).also {
+            it[0] = 0.15f + 0.85f * it[0]
+            it[1] = 0.15f + 0.85f * it[1]
+            it[2] = 0.15f + 0.85f * it[2]
         }
 
         val radians = Math.toRadians(angleDeg.toDouble())
@@ -391,7 +405,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
 
         GLES30.glUniform1f(waveTime, phase)
-        val t = tint
+        val t = ribbonTint()
         GLES30.glUniform3f(waveTint, t[0], t[1], t[2])
         GLES30.glUniform1f(waveOpacity, (SplineSettings.OPACITY * intensity).coerceIn(0f, 1f))
 
@@ -412,7 +426,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glUniform1f(
             dotRatio, (width.toFloat() / height.toFloat()).coerceIn(1f, 2f) * 0.375f
         )
-        val t = tint
+        val t = ribbonTint()
         GLES30.glUniform3f(dotTint, t[0], t[1], t[2])
         GLES30.glUniform1f(dotOpacity, SplineSettings.PARTICLE_OPACITY * intensity)
 
@@ -422,6 +436,9 @@ class WaveRenderer : GLSurfaceView.Renderer {
         GLES30.glDrawArrays(GLES30.GL_POINTS, 0, SplineSettings.PARTICLE_COUNT)
         GLES30.glDisableVertexAttribArray(dotSeed)
     }
+
+    /** The colour the wave and its sparkles are drawn in, in this background. */
+    private fun ribbonTint(): FloatArray = if (overWallpaper) overTint else tint
 
     // ------------------------------------------------------------- uniforms
 

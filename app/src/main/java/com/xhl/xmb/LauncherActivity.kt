@@ -322,7 +322,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     private fun applyTheme() {
         val theme = XmbThemes.resolve(prefs.themeId, prefs.customColor)
-        val night = XmbThemes.isNight(prefs.dayNight)
+        val night = prefs.night()
         wave.applyTheme(theme, night)
         xmb.setAccent(theme.accent(night))
     }
@@ -415,6 +415,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     }
 
     private fun applyDisplayPrefs() {
+        // The background comes first only in the menu: which one it is decides
+        // what the theme colours mean, so they are worked out again with it.
+        applyTheme()
         applyBackground()
         wave.setWaveSpeed(prefs.waveSpeedFactor())
         wave.setWaveIntensity(prefs.waveAmountFactor())

@@ -31,7 +31,7 @@
     <string name="th_wallpaper_blur">Размытие</string>
     <string name="th_wallpaper_pick">Выбрать обои</string>
     <string name="th_wallpaper_pick_sub">Открыть системный выбор обоев</string>
-    <string name="th_color">Цвет фона</string>
+    <string name="th_color">Цвет волны и фона</string>
     <string name="th_daynight">День / Ночь</string>
     <string name="th_wave_speed">Скорость волны</string>
     <string name="th_wave_amount">Яркость волны</string>

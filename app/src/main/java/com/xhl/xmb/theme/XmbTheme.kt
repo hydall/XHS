@@ -37,6 +37,23 @@ class XmbTheme(
         return Color.HSVToColor(hsv)
     }
 
+    /**
+     * Colour of the ribbons where the gradient is not drawn — the wave over the
+     * Android wallpaper. On the console the wave is all but white because the
+     * gradient behind it carries the colour; with a wallpaper back there instead
+     * there is nothing else of the theme left on screen, so the wave has to be
+     * the colour itself. Keeps the saturation the halo throws away, and is
+     * lifted to where a ribbon still reads as light rather than as a dark smear.
+     */
+    fun waveColor(night: Boolean): Int {
+        val base = if (night) nightStart else dayEnd
+        val hsv = FloatArray(3)
+        Color.colorToHSV(base, hsv)
+        hsv[1] = (hsv[1] * 0.9f).coerceIn(0f, 1f)
+        hsv[2] = hsv[2].coerceIn(0.8f, 1f)
+        return Color.HSVToColor(hsv)
+    }
+
     /** Disc shown next to the colour name in the picker. */
     fun swatch(night: Boolean): Int = end(night).let { e ->
         if (Color.red(e) + Color.green(e) + Color.blue(e) < 90) start(night) else e
