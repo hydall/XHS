@@ -329,6 +329,12 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         val night = prefs.night()
         wave.applyTheme(theme, night)
         xmb.setAccent(theme.accent(night))
+        // The icons are glass in the colour of the wave, and which colour that
+        // is depends on what is behind it: over the gradient the ribbons are
+        // all but white, over the wallpaper they carry the theme themselves.
+        xmb.setGlassTint(
+            theme.ribbonColor(night, prefs.backgroundMode != Prefs.BACKGROUND_WAVE)
+        )
     }
 
     /**

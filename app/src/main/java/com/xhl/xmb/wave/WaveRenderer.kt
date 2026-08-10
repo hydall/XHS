@@ -150,22 +150,23 @@ class WaveRenderer : GLSurfaceView.Renderer {
      * y pointing down, so the direction runs against a y down uv and the ramp is
      * normalised over the corners of the unit square.
      */
-    fun setGradient(start: Int, end: Int, angleDeg: Float, accent: Int, waveColor: Int) {
+    /**
+     * [ribbon] and [ribbonOverWallpaper] are the two colours the ribbons are
+     * painted in, already lifted by [com.xhl.xmb.theme.XmbTheme.ribbonColor]:
+     * over the gradient the wave keeps only a hint of the theme, over the
+     * wallpaper it carries the colour itself.
+     */
+    fun setGradient(
+        start: Int,
+        end: Int,
+        angleDeg: Float,
+        ribbon: Int,
+        ribbonOverWallpaper: Int
+    ) {
         startColor = toVec(start)
         endColor = toVec(end)
-        tint = toVec(accent).also {
-            // the wave is white on the console, so only a hint of the theme colour
-            it[0] = 0.8f + 0.2f * it[0]
-            it[1] = 0.8f + 0.2f * it[1]
-            it[2] = 0.8f + 0.2f * it[2]
-        }
-        // Over the wallpaper the gradient is gone and that hint would be a white
-        // wave in every colour, so there the ribbons take the colour themselves.
-        overTint = toVec(waveColor).also {
-            it[0] = 0.15f + 0.85f * it[0]
-            it[1] = 0.15f + 0.85f * it[1]
-            it[2] = 0.15f + 0.85f * it[2]
-        }
+        tint = toVec(ribbon)
+        overTint = toVec(ribbonOverWallpaper)
 
         val radians = Math.toRadians(angleDeg.toDouble())
         val dx = cos(radians).toFloat()
