@@ -3,6 +3,24 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!--
+        Blurring the wallpaper.
+
+        Android 12 and up can blur everything behind the window itself, and where
+        that works nothing below is needed or asked for. Where it does not — an
+        older version, or one of the many devices that ship with window blurs
+        turned off — the launcher blurs a snapshot of the wallpaper instead, and
+        reading the wallpaper is what these guard: the system asks the caller for
+        the image permission of its version before it hands the picture over.
+
+        Asked for at runtime, and only once the user has actually turned the blur
+        on; without it the blur simply does not happen, everything else does.
+    -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
     <uses-feature
         android:glEsVersion="0x00030000"
         android:required="true" />

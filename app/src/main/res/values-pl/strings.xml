@@ -22,6 +22,7 @@
     <string name="th_index_bar">Indeks alfabetyczny</string>
     <string name="th_wallpaper_dim">Przyciemnienie</string>
     <string name="th_wallpaper_blur">Rozmycie</string>
+    <string name="th_wallpaper_blur_unavailable">%1$s · niedostępne dla tej tapety</string>
     <string name="th_wallpaper_pick">Wybierz tapetę</string>
     <string name="th_wallpaper_pick_sub">Otwórz systemowy wybór tapety</string>
     <string name="th_color">Kolor fali i tła</string>

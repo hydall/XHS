@@ -29,6 +29,7 @@
     <string name="th_index_bar">Алфавитный указатель</string>
     <string name="th_wallpaper_dim">Затемнение</string>
     <string name="th_wallpaper_blur">Размытие</string>
+    <string name="th_wallpaper_blur_unavailable">%1$s · для этих обоев недоступно</string>
     <string name="th_wallpaper_pick">Выбрать обои</string>
     <string name="th_wallpaper_pick_sub">Открыть системный выбор обоев</string>
     <string name="th_color">Цвет волны и фона</string>

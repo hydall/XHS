@@ -29,6 +29,7 @@
     <string name="th_index_bar">Alphabet Index</string>
     <string name="th_wallpaper_dim">Dimming</string>
     <string name="th_wallpaper_blur">Blur</string>
+    <string name="th_wallpaper_blur_unavailable">%1$s · not available for this wallpaper</string>
     <string name="th_wallpaper_pick">Choose wallpaper</string>
     <string name="th_wallpaper_pick_sub">Open the system wallpaper picker</string>
     <string name="th_color">Wave and Background Colour</string>

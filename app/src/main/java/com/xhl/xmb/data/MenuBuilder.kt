@@ -44,6 +44,12 @@ class MenuBuilder(
         fun deleteCustomCategory(id: String, name: String)
         /** Puts everything back the way it shipped, once the user has agreed to it. */
         fun resetSettings()
+        /**
+         * Whether the wallpaper behind the cross can be blurred at all on this
+         * device, in the background it is being shown in. A slider that cannot
+         * do anything says so rather than moving for nothing.
+         */
+        fun wallpaperBlurWorks(): Boolean
     }
 
     /**
@@ -574,7 +580,7 @@ class MenuBuilder(
         ) { prefs.wallpaperDim = it },
         slider(
             "bg_blur", R.string.th_wallpaper_blur, Glyphs.PHOTO, 0, 100,
-            { prefs.wallpaperBlur }, percent(prefs.wallpaperBlur)
+            { prefs.wallpaperBlur }, blurValue()
         ) { prefs.wallpaperBlur = it },
         XmbItem(
             id = "bg_pick",
@@ -607,6 +613,17 @@ class MenuBuilder(
     }
 
     private fun percent(value: Int): String = context.getString(R.string.percent, value)
+
+    /**
+     * What the blur row writes under its name. Where the wallpaper cannot be
+     * blurred the percentage would be a promise the launcher cannot keep, so the
+     * row says that instead of pretending.
+     */
+    private fun blurValue(): String {
+        val value = percent(prefs.wallpaperBlur)
+        if (host.wallpaperBlurWorks()) return value
+        return context.getString(R.string.th_wallpaper_blur_unavailable, value)
+    }
 
     private fun controlItems(): List<XmbItem> = listOf(
         controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
