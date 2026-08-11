@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.text.Editable
@@ -109,7 +110,13 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         applyBackground()
     }
 
-    private val reload = Runnable { loadMenu(false) }
+    /** An application list read again is waiting to be asked for. */
+    private var reloadPending = false
+
+    private val reload = Runnable {
+        reloadPending = false
+        loadMenu(false)
+    }
 
     private val clockTick = object : Runnable {
         override fun run() {
@@ -118,10 +125,64 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         }
     }
 
+    /**
+     * The system telling the launcher that the installed applications changed.
+     *
+     * This is the launcher's own way of hearing it rather than the package
+     * broadcasts: it covers every profile at once — a work profile installs
+     * through the same list — and it also reports the changes that are not an
+     * install at all, an application going away with its SD card or being
+     * suspended among them.
+     *
+     * Whatever it says, the package it names is marked as changed before the
+     * list is read again, so the artwork of that package is rasterised from
+     * what it is now instead of being served from what it was.
+     */
+    private val appsCallback = object : LauncherApps.Callback() {
+        override fun onPackageAdded(packageName: String, user: UserHandle) =
+            packagesChanged(packageName)
+
+        override fun onPackageRemoved(packageName: String, user: UserHandle) =
+            packagesChanged(packageName)
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) =
+            packagesChanged(packageName)
+
+        override fun onPackagesAvailable(
+            packageNames: Array<out String>,
+            user: UserHandle,
+            replacing: Boolean
+        ) = packagesChanged(*packageNames)
+
+        override fun onPackagesUnavailable(
+            packageNames: Array<out String>,
+            user: UserHandle,
+            replacing: Boolean
+        ) = packagesChanged(*packageNames)
+
+        override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) =
+            packagesChanged(*packageNames)
+
+        override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) =
+            packagesChanged(*packageNames)
+    }
+
+    /** True while [appsCallback] is the one listening, so nothing listens twice. */
+    private var appsCallbackRegistered = false
+
+    /**
+     * What hears about installs where [appsCallback] could not be registered.
+     * It only ever sees the current user, which is why it is the second choice.
+     */
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            main.removeCallbacks(reload)
-            main.postDelayed(reload, 700L)
+            val packageName = intent?.data?.schemeSpecificPart
+            if (packageName.isNullOrEmpty()) {
+                repository.invalidateAll()
+                scheduleReload()
+            } else {
+                packagesChanged(packageName)
+            }
         }
     }
 
@@ -200,6 +261,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         applyTheme()
         applyDisplayPrefs()
+        watchInstalledApps()
         loadMenu(true)
 
         io.execute {
@@ -207,17 +269,59 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
+    /**
+     * Starts listening for applications being installed, updated and removed,
+     * and goes on listening for as long as the launcher exists.
+     *
+     * It deliberately outlives being on screen. An application is installed or
+     * uninstalled while the user is somewhere else — in the store, in the
+     * settings — which is precisely the stretch a launcher spends stopped: a
+     * listener that only ran between onStart and onStop would miss every change
+     * it is there for and hand the user back a bar that is one install behind.
+     */
+    private fun watchInstalledApps() {
+        val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+        if (launcherApps != null && !appsCallbackRegistered) {
+            try {
+                launcherApps.registerCallback(appsCallback, main)
+                appsCallbackRegistered = true
+            } catch (t: Throwable) {
+                appsCallbackRegistered = false
+            }
+        }
+        // The broadcasts are only fallen back on where the launcher list would
+        // not have us; both at once would read the applications twice a change.
+        if (appsCallbackRegistered) return
         val filter = IntentFilter()
         filter.addAction(Intent.ACTION_PACKAGE_ADDED)
         filter.addAction(Intent.ACTION_PACKAGE_REMOVED)
         filter.addAction(Intent.ACTION_PACKAGE_CHANGED)
         filter.addAction(Intent.ACTION_PACKAGE_REPLACED)
         filter.addDataScheme("package")
-        ContextCompat.registerReceiver(
-            this, packageReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        try {
+            ContextCompat.registerReceiver(
+                this, packageReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (t: Throwable) {
+            // then the list is only as fresh as the launcher is old
+        }
+    }
+
+    /** One package the system has just said something about. */
+    private fun packagesChanged(vararg packages: String) {
+        for (name in packages) repository.invalidate(name)
+        scheduleReload()
+    }
+
+    /**
+     * Reads the applications again, shortly. Shortly, because a single install
+     * is several of these — added, then changed — and because the entry of a
+     * package that has just landed is worth asking for once it has settled.
+     */
+    private fun scheduleReload() {
+        reloadPending = true
+        main.removeCallbacks(reload)
+        main.postDelayed(reload, RELOAD_DELAY_MS)
     }
 
     override fun onStop() {
@@ -234,11 +338,6 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         // Same for the panel: whatever was on offer there has been dealt with,
         // and coming home to a menu the user left behind would be a surprise.
         xmb.closePanel(false)
-        try {
-            unregisterReceiver(packageReceiver)
-        } catch (t: Throwable) {
-            // was not registered
-        }
     }
 
     override fun onResume() {
@@ -268,6 +367,13 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             } catch (t: Throwable) {
                 // then it is only read when the background is laid out
             }
+        }
+        // Something was installed or removed while we were away. It is read now
+        // rather than a moment from now: the bar is about to be looked at, and
+        // it should already be the one the user is coming back to.
+        if (reloadPending) {
+            main.removeCallbacks(reload)
+            reload.run()
         }
         // A search opened by the Home gesture is still waiting for its keyboard.
         if (keyboardWanted) scheduleKeyboard()
@@ -303,6 +409,21 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
+        if (appsCallbackRegistered) {
+            appsCallbackRegistered = false
+            try {
+                (getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps)
+                    ?.unregisterCallback(appsCallback)
+            } catch (t: Throwable) {
+                // was not registered
+            }
+        } else {
+            try {
+                unregisterReceiver(packageReceiver)
+            } catch (t: Throwable) {
+                // was not registered
+            }
+        }
         wallpaper.release()
         sound.release()
         io.shutdownNow()
@@ -650,6 +771,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             val categories = menu.build(installed)
             main.post {
                 xmb.setCategories(categories)
+                // A sub column that is open was written from the applications
+                // as they were — the list of an own column, the applications
+                // that can be put in one — so it is written again from these.
+                xmb.refreshOpenMenus()
                 if (first && !menuLoaded) {
                     menuLoaded = true
                     // Started with the phone: the bar opens on the favourite
@@ -1044,6 +1169,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         /** Shorter than this out of sight is a transition, not a visit to an app. */
         const val AWAY_GRACE_MS = 700L
+
+        /** Left for an install to settle before the applications are read again. */
+        const val RELOAD_DELAY_MS = 700L
 
         /** Tag of the one permission request the launcher ever makes. */
         const val REQUEST_WALLPAPER = 1

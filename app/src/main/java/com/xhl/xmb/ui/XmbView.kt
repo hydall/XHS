@@ -637,6 +637,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Re-reads the whole menu tree, keeping the open columns in place. */
     fun rebuild() {
         callbacks?.onRequestCategories()?.let { setCategories(it) }
+        refreshOpenMenus()
+    }
+
+    /**
+     * Writes every open sub column again from the provider it was opened with,
+     * without touching the bar itself. This is what an application list that
+     * changed under an open menu — something was installed, or removed — is
+     * carried into: the column the user is looking at is one of those.
+     */
+    fun refreshOpenMenus() {
         for (level in levels) {
             // The cursor belongs to the row, not to its place in the column: a
             // menu that reorders itself keeps pointing at what the user picked.
