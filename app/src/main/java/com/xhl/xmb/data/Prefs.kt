@@ -125,6 +125,26 @@ class Prefs(context: Context) {
         set(v) = sp.edit()
             .putInt(K_CATEGORY_MODE, v.coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)).apply()
 
+    /**
+     * The column the launcher opens on: when it starts with the phone, and when
+     * Home is asked for again with the bar already all there is.
+     *
+     * An id of the bar, see MenuBuilder — "apps", "custom_c1234", "search". Empty
+     * means there is no favourite, and the launcher opens where it always did.
+     */
+    var favoriteCategory: String
+        get() = sp.getString(K_FAVORITE_CATEGORY, DEFAULT_FAVORITE) ?: DEFAULT_FAVORITE
+        set(v) = sp.edit().putString(K_FAVORITE_CATEGORY, v).apply()
+
+    /**
+     * The search column, always the last one on the bar. The search is also
+     * reached by going back from the bar, so it can be switched off here without
+     * putting it out of reach.
+     */
+    var searchCategory: Boolean
+        get() = sp.getBoolean(K_SEARCH_CATEGORY, true)
+        set(v) = sp.edit().putBoolean(K_SEARCH_CATEGORY, v).apply()
+
     /** The columns built in Settings, in the order they appear on the bar. */
     var customCategories: List<CustomCategory>
         get() = CustomCategory.parse(sp.getString(K_CUSTOM_CATEGORIES, null))
@@ -187,7 +207,7 @@ class Prefs(context: Context) {
 
     /** 0 = wide, 1 = round, 2 = square, 3 = rounded. */
     var appIconMode: Int
-        get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
+        get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_TV).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
         set(v) = sp.edit().putInt(K_APP_ICON_MODE, v.coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)).apply()
 
     /** Vertical category offset in base XMB units. */
@@ -262,6 +282,8 @@ class Prefs(context: Context) {
         const val K_CATEGORY_LABELS = "category_labels"
         const val K_INDEX_BAR = "index_bar"
         const val K_CUSTOM_CATEGORIES = "custom_categories"
+        const val K_FAVORITE_CATEGORY = "favorite_category"
+        const val K_SEARCH_CATEGORY = "search_category"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
         const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
@@ -275,6 +297,9 @@ class Prefs(context: Context) {
 
         const val CATEGORY_STANDARD = 0
         const val CATEGORY_CUSTOM = 1
+
+        /** Both flavours of the bar have this column, so it is a favourite that always exists. */
+        const val DEFAULT_FAVORITE = "apps"
 
         const val LABELS_CURRENT = 0
         const val LABELS_ALL = 1

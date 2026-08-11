@@ -46,6 +46,11 @@
     <string name="th_category_position">Category Position</string>
     <string name="th_item_position">Category Item Position</string>
     <string name="th_reset">Reset to Defaults</string>
+    <string name="th_reset_sub">Every setting back the way it shipped</string>
+    <string name="th_reset_confirm">Reset every setting to its default? Your own categories are cleared too; the applications stay installed.</string>
+    <string name="th_reset_do">Reset</string>
+    <string name="th_favorite">Favourite category</string>
+    <string name="th_search_category">Search category</string>
 
     <!-- colours -->
     <string name="color_auto">Original (by month)</string>
@@ -113,6 +118,8 @@
     <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
     <string name="category_custom">My categories</string>
     <string name="category_custom_sub">Settings, your own columns and All applications</string>
+    <string name="favorite_none">No favourite</string>
+    <string name="favorite_none_sub">Start on the applications, Home leaves the bar alone</string>
 
     <!-- custom categories -->
     <string name="cc_new">New category</string>

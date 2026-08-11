@@ -46,6 +46,11 @@
     <string name="th_category_position">Положение категорий</string>
     <string name="th_item_position">Положение элементов категории</string>
     <string name="th_reset">Сбросить настройки</string>
+    <string name="th_reset_sub">Все настройки вернутся к исходным</string>
+    <string name="th_reset_confirm">Сбросить все настройки? Свои категории тоже будут удалены, приложения останутся установленными.</string>
+    <string name="th_reset_do">Сбросить</string>
+    <string name="th_favorite">Любимая категория</string>
+    <string name="th_search_category">Категория «Поиск»</string>
 
     <!-- colours -->
     <string name="color_auto">Оригинальный (по месяцу)</string>
@@ -113,6 +118,8 @@
     <string name="category_standard_sub">Колонки PS3, заполняются автоматически</string>
     <string name="category_custom">Свои категории</string>
     <string name="category_custom_sub">Настройки, ваши колонки и «Все приложения»</string>
+    <string name="favorite_none">Без любимой</string>
+    <string name="favorite_none_sub">Запуск на «Программах», кнопка «Домой» не двигает полосу</string>
 
     <!-- custom categories -->
     <string name="cc_new">Создать категорию</string>

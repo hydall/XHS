@@ -118,6 +118,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
          * Long enough to be reached for, short enough not to sit on the wave.
          */
         private const val INDEX_HOLD = 1_500L
+
+        /**
+         * How long the name of a category takes to arrive under its icon, in
+         * seconds. It is the one word that changes when the bar moves, so it is
+         * worth seeing arrive — but the bar itself is at its next category in
+         * about a tenth of a second, and a caption still fading in behind it
+         * would read as lag rather than as movement.
+         */
+        private const val CATEGORY_LABEL_TIME = 0.16f
     }
 
     var callbacks: Callbacks? = null
@@ -202,8 +211,25 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         set(value) {
             if (field == value) return
             field = value
+            categoryLabelPos = 1f
             invalidate()
         }
+
+    /**
+     * How far the name of the current category has arrived: 0 the moment the
+     * category changed, 1 once it is fully in place.
+     *
+     * Only the single name written under the cross point is animated. With a
+     * label under every icon there is no swap to show — every name is already
+     * on the bar — so the run is left finished there.
+     */
+    private var categoryLabelPos = 1f
+
+    /** The name changed hands: it comes in again from below. */
+    private fun startCategoryLabel() {
+        if (allCategoryLabels) return
+        categoryLabelPos = 0f
+    }
 
     /**
      * The alphabet strip down the right edge.
@@ -583,14 +609,29 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         invalidate()
     }
 
-    /** Jumps straight to a column, used once when the launcher starts. */
-    fun selectCategoryById(id: String) {
+    /**
+     * Jumps straight to a column, used once when the launcher starts.
+     *
+     * With [animate] the bar travels there instead of being already there, which
+     * is what the favourite column asked for from an open launcher wants: the
+     * user sees where the bar went rather than finding it somewhere else.
+     */
+    fun selectCategoryById(id: String, animate: Boolean = false): Boolean {
         val index = categories.indexOfFirst { it.id == id }
-        if (index < 0) return
+        if (index < 0) return false
+        // Already there, and standing still: there is nothing to jump to.
+        if (index == catIndex && catPos == index.toFloat()) return false
         catIndex = index
-        catPos = index.toFloat()
+        if (animate) {
+            callbacks?.onSound(SOUND_MOVE)
+            resetMarquee()
+            startCategoryLabel()
+        } else {
+            catPos = index.toFloat()
+        }
         resetSelectionTimer()
         invalidate()
+        return true
     }
 
     /** Re-reads the whole menu tree, keeping the open columns in place. */
@@ -823,6 +864,17 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         searchIndex = searchIndex.coerceIn(0, max(0, searchItems.size - 1))
     }
 
+    /**
+     * Back, from wherever it is asked: it folds one column away, and once there
+     * is nothing left to fold it opens the search over everything installed.
+     * Asking again from there closes it, since the search is then what back has
+     * to leave.
+     */
+    fun backOrSearch() {
+        if (goBack()) return
+        openSearch()
+    }
+
     fun goBack(): Boolean {
         if (panel.close()) return true
         if (editingSlider != null) {
@@ -857,7 +909,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         KeyEvent.KEYCODE_ENTER,
         KeyEvent.KEYCODE_NUMPAD_ENTER,
         KeyEvent.KEYCODE_BUTTON_A -> { activateSelected(); true }
-        KeyEvent.KEYCODE_BACK,
+        // Back is the way into the search as well as the way out of a column,
+        // see [backOrSearch]; a gamepad only ever steps back out.
+        KeyEvent.KEYCODE_BACK -> { backOrSearch(); true }
         KeyEvent.KEYCODE_BUTTON_B -> goBack()
         else -> false
     }
@@ -977,6 +1031,11 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             catPos = nextCatPos
         }
 
+        if (categoryLabelPos < 1f) {
+            categoryLabelPos = min(1f, categoryLabelPos + step / CATEGORY_LABEL_TIME)
+            animating = true
+        }
+
         for (i in catItemPos.indices) {
             if (heldColumn == 0 && i == catIndex) continue
             val target = columnTarget(
@@ -1093,7 +1152,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
         if (showClock) drawClock(canvas) else clockBounds.setEmpty()
 
-        if (indexFade > 0.004f) drawIndexBar(canvas, indexFade) else indexBounds.setEmpty()
+        // Laid out on every frame it could be reached on, drawn only while it is
+        // actually out: a strip that has faded away is still there to be touched.
+        if (indexAvailable) {
+            val indexSpacing = layoutIndexBar()
+            if (indexFade > 0.004f) drawIndexBar(canvas, indexFade, indexSpacing)
+        } else {
+            indexBounds.setEmpty()
+        }
 
         // The panel is over everything, the clock and the strip included: while
         // it is up it is the only thing being talked to.
@@ -1237,9 +1303,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // The name of the category goes with the rest of the bar: while a
             // sub column is open only the icon it belongs to is left standing.
             if ((allCategoryLabels || c == catIndex) && open < 0.996f) {
-                categoryLabelPaint.textSize = categoryLabelSize * (0.85f + 0.15f * emphasis)
+                // The single name under the cross point arrives: it fades up
+                // out of the icon it belongs to rather than being swapped for
+                // the last one where it stood. Eased out, so the whole of the
+                // short run is spent slowing down into place.
+                val arrival = if (allCategoryLabels) 1f else categoryLabelPos
+                val eased = 1f - (1f - arrival) * (1f - arrival)
+                categoryLabelPaint.textSize =
+                    categoryLabelSize * (0.85f + 0.15f * emphasis) * (0.9f + 0.1f * eased)
                 categoryLabelPaint.alpha =
-                    (alpha * (1f - open) * 255f).toInt().coerceIn(0, 255)
+                    (alpha * (1f - open) * eased * 255f).toInt().coerceIn(0, 255)
                 if (tapMode) {
                     applyLabelShadow(categoryLabelPaint)
                 } else {
@@ -1250,7 +1323,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 canvas.drawText(
                     categories[c].label,
                     x,
-                    barY + side / 2f + categoryLabelPaint.textSize,
+                    barY + side / 2f + categoryLabelPaint.textSize +
+                        (1f - eased) * categoryLabelSize * 0.7f,
                     categoryLabelPaint
                 )
                 canvas.restoreToCount(saved)
@@ -1806,14 +1880,23 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun indexBarWidth(): Float = 34f * scale
 
-    private fun drawIndexBar(canvas: Canvas, fade: Float) {
+    /**
+     * Puts the strip where it belongs and returns how much room one entry gets,
+     * or 0 when there is no strip to put anywhere.
+     *
+     * This is done whether or not the strip is on screen. A strip that has faded
+     * away is only invisible: the edge it was on stays its own, and a finger
+     * that reaches for where it was finds it and brings it back — the whole
+     * point of a jump list is being there when the list is long, not being there
+     * for the second and a half after the list last moved.
+     */
+    private fun layoutIndexBar(): Float {
         val entries = indexEntriesFor(activeItems())
         if (entries.isEmpty()) {
             indexBounds.setEmpty()
-            return
+            return 0f
         }
         val right = width - insetRight - 4f * scale
-        val centerX = right - indexBarWidth() / 2f
         // The clock owns its corner: the strip starts under whatever it drew.
         val top = max(
             insetTop + 16f * scale,
@@ -1822,12 +1905,20 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val room = height - insetBottom - 16f * scale - top
         if (room <= 0f) {
             indexBounds.setEmpty()
-            return
+            return 0f
         }
         val spacing = min(30f * scale, room / entries.size)
         val total = spacing * entries.size
         val start = top + (room - total) / 2f
         indexBounds.set(right - indexBarWidth(), start, right, start + total)
+        return spacing
+    }
+
+    private fun drawIndexBar(canvas: Canvas, fade: Float, spacing: Float) {
+        val entries = indexEntriesFor(activeItems())
+        if (entries.isEmpty() || spacing <= 0f) return
+        val centerX = indexBounds.right - indexBarWidth() / 2f
+        val start = indexBounds.top
 
         val current = currentIndexEntry(entries)
         for ((i, entry) in entries.withIndex()) {
@@ -1872,9 +1963,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun handleIndexBarTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // Only a strip that is actually on screen can be grabbed: while
-                // it is away, the right edge belongs to the rows behind it.
-                if (indexBounds.isEmpty || indexFade < 0.35f || !indexBarAvailable()) return false
+                // Being faded out is not being gone: the strip answers wherever
+                // it was last laid out, and the touch brings it back into view.
+                if (indexBounds.isEmpty || !indexBarAvailable()) return false
                 val grab = 14f * scale
                 if (event.x < indexBounds.left - grab ||
                     event.y < indexBounds.top - grab ||
@@ -2069,6 +2160,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             callbacks?.onSound(SOUND_MOVE)
             haptic()
             resetMarquee()
+            startCategoryLabel()
         }
         invalidate()
     }
@@ -2290,6 +2382,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         callbacks?.onSound(SOUND_MOVE)
         haptic()
         resetMarquee()
+        startCategoryLabel()
         invalidate()
     }
 
@@ -2382,6 +2475,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         callbacks?.onSound(if (moved) SOUND_MOVE else SOUND_BACK)
         haptic()
         resetMarquee()
+        if (moved) startCategoryLabel()
         invalidate()
     }
 

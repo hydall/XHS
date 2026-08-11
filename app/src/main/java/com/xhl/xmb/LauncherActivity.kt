@@ -281,8 +281,8 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      * Coming back from an application it does what it always did: every open
      * column folds back to the bar. Asking for Home while the launcher is
      * already what is on screen, and the bar is already all there is, means
-     * something else is wanted — so the search over everything installed opens.
-     * Asking once more closes it again.
+     * something else is wanted — so the bar travels to the favourite column,
+     * the same one the launcher starts the phone on.
      *
      * The two are told apart by [awaySince], and not by whether the launcher
      * happens to be resumed and focused at this instant: the system pauses it
@@ -296,7 +296,22 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         val alreadyHome = !cameBackFromAnApp()
         if (xmb.closeSearch()) return
         val folded = xmb.resetToRoot()
-        if (!folded && alreadyHome) xmb.openSearch()
+        if (!folded && alreadyHome) goToFavorite(animate = true)
+    }
+
+    /**
+     * Puts the bar on the favourite column. Nothing happens without one: the
+     * launcher is then left wherever it was, which is what "no favourite" means.
+     */
+    private fun goToFavorite(animate: Boolean) {
+        val favorite = prefs.favoriteCategory
+        if (favorite.isEmpty()) {
+            // Only worth doing when the launcher has just started, where there
+            // is nowhere it was left and the applications are the better guess.
+            if (!animate) xmb.selectCategoryById(Prefs.DEFAULT_FAVORITE)
+            return
+        }
+        xmb.selectCategoryById(favorite, animate)
     }
 
     /**
@@ -310,10 +325,18 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         return SystemClock.uptimeMillis() - awaySince > AWAY_GRACE_MS
     }
 
+    /**
+     * Back: a launcher never leaves, so it only closes whatever is open — and
+     * once nothing is, there is nowhere left to go back to and the search over
+     * everything installed opens instead.
+     *
+     * Most of the time this is not what runs: the key event is taken apart in
+     * [dispatchKeyEvent] before it ever becomes a press. It is here for the ways
+     * back arrives without one, the predictive back gesture among them.
+     */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        // a launcher never leaves; back only closes an open sub column
-        xmb.goBack()
+        xmb.backOrSearch()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -482,7 +505,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
                 xmb.setCategories(categories)
                 if (first && !menuLoaded) {
                     menuLoaded = true
-                    xmb.selectCategoryById("apps")
+                    // Started with the phone: the bar opens on the favourite
+                    // column, already there rather than travelling to it.
+                    goToFavorite(animate = false)
                 }
             }
         }
@@ -756,6 +781,29 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
     override fun openSearch() {
         xmb.openSearch()
+    }
+
+    /**
+     * Clearing every setting cannot be taken back, and the row that asks for it
+     * sits among rows that only change one thing, so it is asked about first.
+     */
+    override fun resetSettings() {
+        sound.play(XmbSound.NOTICE)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.th_reset)
+            .setMessage(R.string.th_reset_confirm)
+            .setPositiveButton(R.string.th_reset_do) { _, _ ->
+                prefs.reset()
+                applyTheme()
+                applyDisplayPrefs()
+                xmb.setAppIconMode(prefs.appIconMode)
+                // The bar itself is made of settings too — the columns that were
+                // built, the search column, which flavour of bar it is.
+                xmb.rebuild()
+            }
+            .setNegativeButton(R.string.opt_cancel, null)
+            .setOnDismissListener { sound.play(XmbSound.NOTICE_BACK) }
+            .show()
     }
 
     override fun createCustomCategory() {

@@ -42,7 +42,22 @@ class MenuBuilder(
         fun createCustomCategory()
         fun renameCustomCategory(id: String, currentName: String)
         fun deleteCustomCategory(id: String, name: String)
+        /** Puts everything back the way it shipped, once the user has agreed to it. */
+        fun resetSettings()
     }
+
+    /**
+     * One column of the bar without its contents: what it is called and where it
+     * stands. A column the user built carries itself along in [custom], so the
+     * assignments are read out of the preferences once per bar and not once per
+     * column.
+     */
+    class BarCategory(
+        val id: String,
+        val label: String,
+        val glyph: String,
+        val custom: CustomCategory? = null
+    )
 
     @Volatile
     private var apps: List<AppRepository.Entry> = emptyList()
@@ -52,37 +67,77 @@ class MenuBuilder(
 
     fun build(installed: List<AppRepository.Entry>): List<XmbCategory> {
         apps = installed
-        return if (prefs.categoryMode == Prefs.CATEGORY_CUSTOM) customColumns() else standardColumns()
+        return barCategories().map { XmbCategory(it.id, it.label, it.glyph, itemsFor(it)) }
     }
 
-    private fun standardColumns(): List<XmbCategory> = listOf(
-        XmbCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS, settingsItems()),
-        XmbCategory("photo", s(R.string.cat_photo), Glyphs.PHOTO, group(AppRepository.Group.PHOTO)),
-        XmbCategory("music", s(R.string.cat_music), Glyphs.MUSIC, group(AppRepository.Group.MUSIC)),
-        XmbCategory("video", s(R.string.cat_video), Glyphs.VIDEO, group(AppRepository.Group.VIDEO)),
-        XmbCategory("game", s(R.string.cat_game), Glyphs.GAME, group(AppRepository.Group.GAME)),
-        XmbCategory("apps", s(R.string.cat_apps), Glyphs.APPS, allApps()),
-        XmbCategory("network", s(R.string.cat_network), Glyphs.NETWORK, group(AppRepository.Group.NETWORK)),
-        XmbCategory("friends", s(R.string.cat_friends), Glyphs.FRIENDS, group(AppRepository.Group.FRIENDS))
-    )
-
-    /** Settings, everything installed, and then the columns made in Settings. */
-    private fun customColumns(): List<XmbCategory> {
-        val columns = ArrayList<XmbCategory>()
-        columns.add(XmbCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS, settingsItems()))
-        columns.add(XmbCategory("apps", s(R.string.cat_all_apps), Glyphs.APPS, allApps()))
-        for (category in prefs.customCategories) {
-            columns.add(
-                XmbCategory(
-                    id = "custom_" + category.id,
-                    label = category.name.ifBlank { s(R.string.cc_untitled) },
-                    glyph = category.glyph,
-                    items = customItems(category)
+    /**
+     * The bar itself: the PS3 columns or Settings plus the user's own, and the
+     * search always at the very end of either.
+     *
+     * This is the one place the bar is described, so the favourite column can be
+     * picked from the same list the bar is built from.
+     */
+    fun barCategories(): List<BarCategory> {
+        val columns = ArrayList<BarCategory>()
+        if (prefs.categoryMode == Prefs.CATEGORY_CUSTOM) {
+            columns.add(BarCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS))
+            columns.add(BarCategory("apps", s(R.string.cat_all_apps), Glyphs.APPS))
+            for (category in prefs.customCategories) {
+                columns.add(
+                    BarCategory(
+                        "custom_" + category.id,
+                        category.name.ifBlank { s(R.string.cc_untitled) },
+                        category.glyph,
+                        category
+                    )
                 )
-            )
+            }
+        } else {
+            columns.add(BarCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS))
+            columns.add(BarCategory("photo", s(R.string.cat_photo), Glyphs.PHOTO))
+            columns.add(BarCategory("music", s(R.string.cat_music), Glyphs.MUSIC))
+            columns.add(BarCategory("video", s(R.string.cat_video), Glyphs.VIDEO))
+            columns.add(BarCategory("game", s(R.string.cat_game), Glyphs.GAME))
+            columns.add(BarCategory("apps", s(R.string.cat_apps), Glyphs.APPS))
+            columns.add(BarCategory("network", s(R.string.cat_network), Glyphs.NETWORK))
+            columns.add(BarCategory("friends", s(R.string.cat_friends), Glyphs.FRIENDS))
+        }
+        // Last on the bar whatever the bar is made of, so it is always found in
+        // the same place: one step past the end of everything else.
+        if (prefs.searchCategory) {
+            columns.add(BarCategory(SEARCH_CATEGORY, s(R.string.search_title), Glyphs.SEARCH))
         }
         return columns
     }
+
+    private fun itemsFor(category: BarCategory): List<XmbItem> = when (category.id) {
+        "settings" -> settingsItems()
+        "apps" -> allApps()
+        "photo" -> group(AppRepository.Group.PHOTO)
+        "music" -> group(AppRepository.Group.MUSIC)
+        "video" -> group(AppRepository.Group.VIDEO)
+        "game" -> group(AppRepository.Group.GAME)
+        "network" -> group(AppRepository.Group.NETWORK)
+        "friends" -> group(AppRepository.Group.FRIENDS)
+        SEARCH_CATEGORY -> searchColumn()
+        else -> category.custom?.let { customItems(it) } ?: listOf(emptyItem())
+    }
+
+    /**
+     * The search column: one row, and opening it hands the whole screen over to
+     * the search, the same one going back from the bar opens.
+     */
+    private fun searchColumn(): List<XmbItem> = listOf(
+        XmbItem(
+            id = "search_open",
+            label = s(R.string.search_title),
+            sub = s(R.string.search_title_sub),
+            glyph = Glyphs.SEARCH,
+            // Not a Command: this opens something instead of changing a value,
+            // so the menu is not read again behind it and it keeps one sound.
+            action = XmbAction.Launch { host.openSearch() }
+        )
+    )
 
     // -------------------------------------------------------------- columns
 
@@ -199,16 +254,6 @@ class MenuBuilder(
      * settings of the system, and what it is at the bottom.
      */
     private fun settingsItems(): List<XmbItem> = listOf(
-        // The same search the second Home opens, for reaching it by hand.
-        XmbItem(
-            id = "st_search",
-            label = s(R.string.search_title),
-            sub = s(R.string.search_title_sub),
-            glyph = Glyphs.SEARCH,
-            // Not a Command: this opens something instead of changing a value,
-            // so the menu is not read again behind it and it keeps one sound.
-            action = XmbAction.Launch { host.openSearch() }
-        ),
         XmbItem(
             id = "st_theme",
             label = s(R.string.st_theme),
@@ -236,13 +281,11 @@ class MenuBuilder(
         XmbItem(
             id = "th_reset",
             label = s(R.string.th_reset),
+            sub = s(R.string.th_reset_sub),
             glyph = Glyphs.BACK,
-            action = XmbAction.Command {
-                prefs.reset()
-                host.onThemeChanged()
-                host.onDisplayPrefsChanged()
-                host.onAppIconModeChanged()
-            }
+            // Nothing is undone by asking again, so the row only puts the
+            // question; the host is what actually clears the settings.
+            action = XmbAction.Command { host.resetSettings() }
         ),
         intentItem("st_home", R.string.users_home_app, Glyphs.SCREEN_FULL, Settings.ACTION_HOME_SETTINGS),
         intentItem("st_system", R.string.st_system, Glyphs.GEAR, Settings.ACTION_SETTINGS),
@@ -623,6 +666,13 @@ class MenuBuilder(
                 Glyphs.FOLDER
             )
         )
+        items.add(favoriteCategoryItem())
+        items.add(
+            toggle(
+                "th_search_category", R.string.th_search_category, Glyphs.SEARCH,
+                prefs.searchCategory, applied = { host.onCustomCategoriesChanged() }
+            ) { prefs.searchCategory = it }
+        )
         items.add(
             XmbItem(
                 id = "cc_new",
@@ -644,6 +694,52 @@ class MenuBuilder(
             )
         }
         return items
+    }
+
+    /**
+     * The column the launcher opens on, picked from the bar as it stands. A
+     * favourite left behind by a bar that changed — a deleted column, or the
+     * other flavour of the bar — is simply not in the list any more, and the row
+     * says so rather than pointing at something that is not there.
+     */
+    private fun favoriteCategoryItem(): XmbItem {
+        val current = barCategories().firstOrNull { it.id == prefs.favoriteCategory }
+        return XmbItem(
+            id = "th_favorite",
+            label = s(R.string.th_favorite),
+            sub = current?.label ?: s(R.string.favorite_none),
+            glyph = current?.glyph ?: Glyphs.SPARKLE,
+            action = XmbAction.Submenu {
+                // Read again rather than captured: the bar this is picked from
+                // is edited in the very menu this row sits in.
+                val columns = barCategories()
+                val chosen = prefs.favoriteCategory
+                val items = ArrayList<XmbItem>(columns.size + 1)
+                items.add(
+                    XmbItem(
+                        id = "favorite_none",
+                        label = s(R.string.favorite_none),
+                        sub = if (chosen.isEmpty()) s(R.string.value_selected) else s(R.string.favorite_none_sub),
+                        current = chosen.isEmpty(),
+                        glyph = Glyphs.TOGGLE_OFF,
+                        action = XmbAction.Command { prefs.favoriteCategory = "" }
+                    )
+                )
+                for (column in columns) {
+                    items.add(
+                        XmbItem(
+                            id = "favorite_" + column.id,
+                            label = column.label,
+                            sub = if (column.id == chosen) s(R.string.value_selected) else null,
+                            current = column.id == chosen,
+                            glyph = column.glyph,
+                            action = XmbAction.Command { prefs.favoriteCategory = column.id }
+                        )
+                    )
+                }
+                items
+            }
+        )
     }
 
     private fun categoryModeItem(mode: Int, labelRes: Int, subRes: Int, glyph: String): XmbItem =
@@ -900,12 +996,16 @@ class MenuBuilder(
      * A setting with two states. Both of them are offered in the panel rather
      * than flipped on the spot: the row says what it is set to, and the panel
      * says what it could be set to instead.
+     *
+     * [applied] is what the new value is put to work by; most settings are read
+     * back off the preferences by the display, and only a few change the bar.
      */
     private fun toggle(
         id: String,
         labelRes: Int,
         glyph: String,
         value: Boolean,
+        applied: () -> Unit = { host.onDisplayPrefsChanged() },
         apply: (Boolean) -> Unit
     ): XmbItem = XmbItem(
         id = id,
@@ -916,11 +1016,11 @@ class MenuBuilder(
             listOf(
                 optionItem(id + "_on", R.string.value_on, value) {
                     apply(true)
-                    host.onDisplayPrefsChanged()
+                    applied()
                 },
                 optionItem(id + "_off", R.string.value_off, !value) {
                     apply(false)
-                    host.onDisplayPrefsChanged()
+                    applied()
                 }
             )
         }
@@ -966,6 +1066,11 @@ class MenuBuilder(
             host.onDisplayPrefsChanged()
         }
     )
+
+    companion object {
+        /** Id of the search column, the last one on the bar. */
+        const val SEARCH_CATEGORY = "search"
+    }
 
     private fun s(res: Int): String = context.getString(res)
 
