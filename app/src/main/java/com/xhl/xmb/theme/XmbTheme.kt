@@ -37,6 +37,41 @@ class XmbTheme(
         return Color.HSVToColor(hsv)
     }
 
+    /**
+     * Colour of the ribbons where the gradient is not drawn — the wave over the
+     * Android wallpaper. On the console the wave is all but white because the
+     * gradient behind it carries the colour; with a wallpaper back there instead
+     * there is nothing else of the theme left on screen, so the wave has to be
+     * the colour itself. Keeps the saturation the halo throws away, and is
+     * lifted to where a ribbon still reads as light rather than as a dark smear.
+     */
+    fun waveColor(night: Boolean): Int {
+        val base = if (night) nightStart else dayEnd
+        val hsv = FloatArray(3)
+        Color.colorToHSV(base, hsv)
+        hsv[1] = (hsv[1] * 0.9f).coerceIn(0f, 1f)
+        hsv[2] = hsv[2].coerceIn(0.8f, 1f)
+        return Color.HSVToColor(hsv)
+    }
+
+    /**
+     * The colour the ribbons come out as on screen, which is not the same thing
+     * in the two backgrounds: over its own gradient the wave is all but white,
+     * the way the console draws it, and over the wallpaper it is the theme
+     * colour itself. Both lifts are the ones the wave shader applies, kept here
+     * so that whatever else wants the colour of the wave — the glass the icons
+     * are cut from — asks for it in one place instead of guessing.
+     */
+    fun ribbonColor(night: Boolean, overWallpaper: Boolean): Int =
+        if (overWallpaper) lift(waveColor(night), 0.15f) else lift(accent(night), 0.8f)
+
+    /** Mixes [color] into white: an empty channel comes out at [floor], a full one full. */
+    private fun lift(color: Int, floor: Float): Int = Color.rgb(
+        (255f * (floor + (1f - floor) * (Color.red(color) / 255f))).toInt().coerceIn(0, 255),
+        (255f * (floor + (1f - floor) * (Color.green(color) / 255f))).toInt().coerceIn(0, 255),
+        (255f * (floor + (1f - floor) * (Color.blue(color) / 255f))).toInt().coerceIn(0, 255)
+    )
+
     /** Disc shown next to the colour name in the picker. */
     fun swatch(night: Boolean): Int = end(night).let { e ->
         if (Color.red(e) + Color.green(e) + Color.blue(e) < 90) start(night) else e
@@ -46,6 +81,12 @@ class XmbTheme(
 object XmbThemes {
 
     const val AUTO = "auto"
+
+    /** The gradient mixed in the RGB picker, out of the colour Prefs keeps. */
+    const val CUSTOM = "custom"
+
+    /** What the picker starts on: the blue of the console's own August. */
+    val DEFAULT_CUSTOM: Int = Color.rgb(33, 217, 255)
 
     /** Every gradient the console has, in month order. */
     private val MONTHS: List<XmbTheme> = listOf(
@@ -123,14 +164,42 @@ object XmbThemes {
         addAll(MONTHS)
     }
 
-    fun byId(id: String): XmbTheme = presets.firstOrNull { it.id == id } ?: presets[0]
+    fun byId(id: String, customColor: Int): XmbTheme =
+        if (id == CUSTOM) custom(customColor)
+        else presets.firstOrNull { it.id == id } ?: presets[0]
 
     /** "Original" resolves to the gradient of the current month, like the console. */
-    fun resolve(id: String): XmbTheme {
-        if (id != AUTO) return byId(id)
+    fun resolve(id: String, customColor: Int): XmbTheme {
+        if (id != AUTO) return byId(id, customColor)
         val month = Calendar.getInstance().get(Calendar.MONTH).coerceIn(0, 11)
         return MONTHS[month]
     }
+
+    /**
+     * A gradient built out of one colour, the way the console's own are built
+     * rather than as a flat fill: by day the colour runs from a deep version of
+     * itself to the colour as it was picked, and by night the same hue is taken
+     * down to all but black, which is what every night gradient of the PS3 does.
+     * The angles are the ones of the August blue, the gradient the picker starts
+     * on. Everything else — the wave's tint, the selection halo, the swatch —
+     * follows from these four colours as it does for a preset.
+     */
+    fun custom(color: Int): XmbTheme {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        val h = hsv[0]
+        val s = hsv[1]
+        val v = hsv[2]
+        return XmbTheme(
+            CUSTOM, R.string.color_custom, R.string.color_custom_sub,
+            hsv(h, s * 1.15f, v * 0.3f), hsv(h, s, v), 62.5f,
+            hsv(h, s * 0.85f, v * 0.5f), hsv(h, s, v * 0.06f), 69.5f
+        )
+    }
+
+    private fun hsv(hue: Float, saturation: Float, value: Float): Int = Color.HSVToColor(
+        floatArrayOf(hue, saturation.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
+    )
 
     /** dayNight: 0 = follow the clock, 1 = always day, 2 = always night. */
     fun isNight(dayNight: Int): Boolean = when (dayNight) {

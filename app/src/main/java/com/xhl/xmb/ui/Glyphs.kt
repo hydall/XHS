@@ -49,9 +49,16 @@ object Glyphs {
     const val GEAR = "gear"
     const val SEARCH = "search"
     const val BACK = "back"
+    const val FORWARD = "forward"
+    const val UP = "up"
+    const val DOWN = "down"
     const val TOGGLE_ON = "toggle_on"
     const val TOGGLE_OFF = "toggle_off"
     const val SCREEN_FULL = "screen_full"
+    const val SWIPE = "swipe"
+    const val TOUCH = "touch"
+    const val PLUS = "plus"
+    const val HASH = "hash"
 
     /**
      * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
@@ -375,6 +382,93 @@ object Glyphs {
                 p.moveTo(62f, 24f)
                 p.lineTo(36f, 50f)
                 p.lineTo(62f, 76f)
+                c.drawPath(p, stroke)
+            }
+
+            FORWARD -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(38f, 24f)
+                p.lineTo(64f, 50f)
+                p.lineTo(38f, 76f)
+                c.drawPath(p, stroke)
+            }
+
+            UP -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(24f, 62f)
+                p.lineTo(50f, 36f)
+                p.lineTo(76f, 62f)
+                c.drawPath(p, stroke)
+            }
+
+            DOWN -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(24f, 38f)
+                p.lineTo(50f, 64f)
+                p.lineTo(76f, 38f)
+                c.drawPath(p, stroke)
+            }
+
+            SWIPE -> {
+                stroke.strokeWidth = 7f
+                val shafts = Path()
+                shafts.moveTo(50f, 26f)
+                shafts.lineTo(50f, 74f)
+                shafts.moveTo(26f, 50f)
+                shafts.lineTo(74f, 50f)
+                c.drawPath(shafts, stroke)
+
+                val head = Path()
+                head.moveTo(50f, 8f)
+                head.lineTo(61f, 26f)
+                head.lineTo(39f, 26f)
+                head.close()
+                val heads = Path()
+                val m = Matrix()
+                for (i in 0 until 4) {
+                    m.setRotate(i * 90f, 50f, 50f)
+                    val h = Path(head)
+                    h.transform(m)
+                    heads.addPath(h)
+                }
+                c.drawPath(heads, fill)
+            }
+
+            TOUCH -> {
+                stroke.strokeWidth = 7f
+                c.drawCircle(50f, 50f, 13f, fill)
+                // two pairs of ripples, open at the sides, like a tap indicator
+                c.drawArc(RectF(24f, 24f, 76f, 76f), -55f, 110f, false, stroke)
+                c.drawArc(RectF(24f, 24f, 76f, 76f), 125f, 110f, false, stroke)
+                c.drawArc(RectF(8f, 8f, 92f, 92f), -45f, 90f, false, stroke)
+                c.drawArc(RectF(8f, 8f, 92f, 92f), 135f, 90f, false, stroke)
+            }
+
+            PLUS -> {
+                stroke.strokeWidth = 10f
+                val p = Path()
+                p.moveTo(50f, 20f)
+                p.lineTo(50f, 80f)
+                p.moveTo(20f, 50f)
+                p.lineTo(80f, 50f)
+                c.drawPath(p, stroke)
+            }
+
+            HASH -> {
+                stroke.strokeWidth = 9f
+                val p = Path()
+                // The two uprights lean, the way the character does.
+                p.moveTo(42f, 16f)
+                p.lineTo(32f, 84f)
+                p.moveTo(72f, 16f)
+                p.lineTo(62f, 84f)
+                p.moveTo(18f, 38f)
+                p.lineTo(86f, 38f)
+                p.moveTo(14f, 62f)
+                p.lineTo(82f, 62f)
                 c.drawPath(p, stroke)
             }
 

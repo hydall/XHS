@@ -3,6 +3,7 @@ package com.xhl.xmb.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.xhl.xmb.theme.XmbThemes
+import com.xhl.xmb.ui.Glyphs
 
 class Prefs(context: Context) {
 
@@ -12,6 +13,36 @@ class Prefs(context: Context) {
     var themeId: String
         get() = sp.getString(K_THEME, XmbThemes.AUTO) ?: XmbThemes.AUTO
         set(v) = sp.edit().putString(K_THEME, v).apply()
+
+    /**
+     * The colour mixed in the RGB picker, with the alpha it is stored with left
+     * alone. It is kept whether or not the mixed gradient is the one in use, so
+     * going off to a preset and back does not lose it.
+     */
+    var customColor: Int
+        get() = sp.getInt(K_CUSTOM_COLOR, XmbThemes.DEFAULT_CUSTOM)
+        set(v) = sp.edit().putInt(K_CUSTOM_COLOR, v).apply()
+
+    /**
+     * 0 = the XMB wave, 1 = the wallpaper Android itself shows, 2 = the wave
+     * drawn over that wallpaper.
+     */
+    var backgroundMode: Int
+        get() = sp.getInt(K_BACKGROUND_MODE, BACKGROUND_WAVE)
+            .coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        set(v) = sp.edit().putInt(
+            K_BACKGROUND_MODE, v.coerceIn(BACKGROUND_WAVE, BACKGROUND_WAVE_ON_WALLPAPER)
+        ).apply()
+
+    /** Percentage of black laid over the wallpaper. */
+    var wallpaperDim: Int
+        get() = sp.getInt(K_WALLPAPER_DIM, 35).coerceIn(0, 90)
+        set(v) = sp.edit().putInt(K_WALLPAPER_DIM, v.coerceIn(0, 90)).apply()
+
+    /** Percentage of the strongest blur applied to the wallpaper. */
+    var wallpaperBlur: Int
+        get() = sp.getInt(K_WALLPAPER_BLUR, 0).coerceIn(0, 100)
+        set(v) = sp.edit().putInt(K_WALLPAPER_BLUR, v.coerceIn(0, 100)).apply()
 
     /** 0 = slow, 1 = normal, 2 = fast */
     var waveSpeed: Int
@@ -44,14 +75,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_LANDSCAPE, false)
         set(v) = sp.edit().putBoolean(K_LANDSCAPE, v).apply()
 
-    var showClock: Boolean
-        get() = sp.getBoolean(K_CLOCK, true)
-        set(v) = sp.edit().putBoolean(K_CLOCK, v).apply()
-
-    /** True shows the PS3-inspired panel; false keeps the compact clock. */
-    var originalClockStyle: Boolean
-        get() = sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)
-        set(v) = sp.edit().putBoolean(K_ORIGINAL_CLOCK_STYLE, v).apply()
+    /**
+     * The clock in the corner, as one setting: 0 = none, 1 = the PS3 panel,
+     * 2 = the compact modern one. It used to be a switch with a style beside
+     * it, and a launcher that has been updated is read back out of those two.
+     */
+    var clockMode: Int
+        get() {
+            val stored = sp.getInt(K_CLOCK_MODE, -1)
+            if (stored in CLOCK_OFF..CLOCK_MODERN) return stored
+            if (!sp.getBoolean(K_CLOCK, true)) return CLOCK_OFF
+            return if (sp.getBoolean(K_ORIGINAL_CLOCK_STYLE, true)) CLOCK_ORIGINAL else CLOCK_MODERN
+        }
+        set(v) = sp.edit().putInt(K_CLOCK_MODE, v.coerceIn(CLOCK_OFF, CLOCK_MODERN)).apply()
 
     /** Percentage of the standard XMB text size. */
     var textSize: Int
@@ -63,9 +99,115 @@ class Prefs(context: Context) {
         get() = scaledPreference(K_ICON_SIZE)
         set(v) = sp.edit().putInt(K_ICON_SIZE, v.coerceIn(70, 140)).apply()
 
+    /** 0 = swipe the cursor around, 1 = pick categories and items by tapping them. */
+    var controlMode: Int
+        get() = sp.getInt(K_CONTROL_MODE, CONTROL_SWIPE).coerceIn(CONTROL_SWIPE, CONTROL_TAP)
+        set(v) = sp.edit().putInt(K_CONTROL_MODE, v.coerceIn(CONTROL_SWIPE, CONTROL_TAP)).apply()
+
+    /** 0 = a label under the current category only, 1 = under every category. */
+    var categoryLabels: Int
+        get() = sp.getInt(K_CATEGORY_LABELS, LABELS_CURRENT).coerceIn(LABELS_CURRENT, LABELS_ALL)
+        set(v) = sp.edit()
+            .putInt(K_CATEGORY_LABELS, v.coerceIn(LABELS_CURRENT, LABELS_ALL)).apply()
+
+    /**
+     * The strip of initials down the right edge of a long application list.
+     * Off unless asked for: the bar is a jump list, not part of the cross.
+     */
+    var indexBar: Boolean
+        get() = sp.getBoolean(K_INDEX_BAR, false)
+        set(v) = sp.edit().putBoolean(K_INDEX_BAR, v).apply()
+
+    /** 0 = the PS3 columns, 1 = Settings, the user's own columns and All applications. */
+    var categoryMode: Int
+        get() = sp.getInt(K_CATEGORY_MODE, CATEGORY_STANDARD)
+            .coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)
+        set(v) = sp.edit()
+            .putInt(K_CATEGORY_MODE, v.coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)).apply()
+
+    /**
+     * The column the launcher opens on: when it starts with the phone, and when
+     * Home is asked for again with the bar already all there is.
+     *
+     * An id of the bar, see MenuBuilder — "apps", "custom_c1234", "search". Empty
+     * means there is no favourite, and the launcher opens where it always did.
+     */
+    var favoriteCategory: String
+        get() = sp.getString(K_FAVORITE_CATEGORY, DEFAULT_FAVORITE) ?: DEFAULT_FAVORITE
+        set(v) = sp.edit().putString(K_FAVORITE_CATEGORY, v).apply()
+
+    /**
+     * The search column, always the last one on the bar. The search is also
+     * reached by going back from the bar, so it can be switched off here without
+     * putting it out of reach.
+     */
+    var searchCategory: Boolean
+        get() = sp.getBoolean(K_SEARCH_CATEGORY, true)
+        set(v) = sp.edit().putBoolean(K_SEARCH_CATEGORY, v).apply()
+
+    /** The columns built in Settings, in the order they appear on the bar. */
+    var customCategories: List<CustomCategory>
+        get() = CustomCategory.parse(sp.getString(K_CUSTOM_CATEGORIES, null))
+        set(v) = sp.edit().putString(K_CUSTOM_CATEGORIES, CustomCategory.encode(v)).apply()
+
+    fun customCategory(id: String): CustomCategory? = customCategories.firstOrNull { it.id == id }
+
+    fun addCustomCategory(name: String, glyph: String = Glyphs.FOLDER) {
+        val id = "c" + System.currentTimeMillis().toString(36)
+        customCategories = customCategories + CustomCategory(id, name, glyph, emptyList())
+    }
+
+    fun removeCustomCategory(id: String) {
+        customCategories = customCategories.filter { it.id != id }
+    }
+
+    private fun updateCustomCategory(id: String, edit: (CustomCategory) -> CustomCategory) {
+        customCategories = customCategories.map { if (it.id == id) edit(it) else it }
+    }
+
+    fun renameCustomCategory(id: String, name: String) = updateCustomCategory(id) { it.withName(name) }
+
+    fun setCustomCategoryGlyph(id: String, glyph: String) =
+        updateCustomCategory(id) { it.withGlyph(glyph) }
+
+    /** Assigns the package to the column, or takes it back out of it. */
+    fun toggleCustomCategoryApp(id: String, packageName: String) =
+        updateCustomCategory(id) { it.toggle(packageName) }
+
+    /** Moves the column [delta] places along the bar. */
+    fun moveCustomCategory(id: String, delta: Int) {
+        val list = ArrayList(customCategories)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        moveCustomCategoryTo(list, from, from + delta)
+    }
+
+    /** Moves the column to one end of the bar. */
+    fun moveCustomCategoryToEdge(id: String, toStart: Boolean) {
+        val list = ArrayList(customCategories)
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return
+        moveCustomCategoryTo(list, from, if (toStart) 0 else list.size - 1)
+    }
+
+    private fun moveCustomCategoryTo(list: ArrayList<CustomCategory>, from: Int, index: Int) {
+        val to = index.coerceIn(0, list.size - 1)
+        if (to == from) return
+        list.add(to, list.removeAt(from))
+        customCategories = list
+    }
+
+    fun moveCustomCategoryApp(id: String, packageName: String, delta: Int) =
+        updateCustomCategory(id) { it.move(packageName, delta) }
+
+    fun moveCustomCategoryAppToEdge(id: String, packageName: String, toStart: Boolean) =
+        updateCustomCategory(id) {
+            it.moveTo(packageName, if (toStart) 0 else it.packages.size - 1)
+        }
+
     /** 0 = wide, 1 = round, 2 = square, 3 = rounded. */
     var appIconMode: Int
-        get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_SQUARE).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
+        get() = sp.getInt(K_APP_ICON_MODE, APP_ICON_TV).coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)
         set(v) = sp.edit().putInt(K_APP_ICON_MODE, v.coerceIn(APP_ICON_TV, APP_ICON_MATERIAL_YOU)).apply()
 
     /** Vertical category offset in base XMB units. */
@@ -77,6 +219,15 @@ class Prefs(context: Context) {
     var itemHorizontalOffset: Int
         get() = offsetPreference(K_ITEM_HORIZONTAL_OFFSET)
         set(v) = sp.edit().putInt(K_ITEM_HORIZONTAL_OFFSET, v.coerceIn(-120, 120)).apply()
+
+    /**
+     * Whether the night half of the theme is the one in use. Over the wallpaper
+     * there is no gradient to be day or night — only the ribbons carry the
+     * colour — and the switch is not offered there, so the colour is the one
+     * that was picked rather than what the clock would have made of it.
+     */
+    fun night(): Boolean =
+        backgroundMode != BACKGROUND_WAVE_ON_WALLPAPER && XmbThemes.isNight(dayNight)
 
     fun reset() {
         sp.edit().clear().apply()
@@ -108,6 +259,10 @@ class Prefs(context: Context) {
 
     companion object {
         const val K_THEME = "theme"
+        const val K_CUSTOM_COLOR = "custom_color"
+        const val K_BACKGROUND_MODE = "background_mode"
+        const val K_WALLPAPER_DIM = "wallpaper_dim"
+        const val K_WALLPAPER_BLUR = "wallpaper_blur"
         const val K_SPEED = "wave_speed"
         const val K_AMOUNT = "wave_amount"
         const val K_DAY_NIGHT = "day_night"
@@ -115,13 +270,43 @@ class Prefs(context: Context) {
         const val K_SOUNDS = "sounds"
         const val K_FULLSCREEN = "fullscreen"
         const val K_LANDSCAPE = "landscape"
+        const val K_CLOCK_MODE = "clock_mode"
+
+        /** The two switches the clock was before, still read when it has not been set since. */
         const val K_CLOCK = "clock"
         const val K_ORIGINAL_CLOCK_STYLE = "original_clock_style"
         const val K_TEXT_SIZE = "text_size"
         const val K_ICON_SIZE = "icon_size"
+        const val K_CONTROL_MODE = "control_mode"
+        const val K_CATEGORY_MODE = "category_mode"
+        const val K_CATEGORY_LABELS = "category_labels"
+        const val K_INDEX_BAR = "index_bar"
+        const val K_CUSTOM_CATEGORIES = "custom_categories"
+        const val K_FAVORITE_CATEGORY = "favorite_category"
+        const val K_SEARCH_CATEGORY = "search_category"
         const val K_APP_ICON_MODE = "app_icon_mode"
         const val K_CATEGORY_VERTICAL_OFFSET = "category_vertical_offset"
         const val K_ITEM_HORIZONTAL_OFFSET = "item_horizontal_offset"
+
+        const val BACKGROUND_WAVE = 0
+        const val BACKGROUND_WALLPAPER = 1
+        const val BACKGROUND_WAVE_ON_WALLPAPER = 2
+
+        const val CONTROL_SWIPE = 0
+        const val CONTROL_TAP = 1
+
+        const val CATEGORY_STANDARD = 0
+        const val CATEGORY_CUSTOM = 1
+
+        /** Both flavours of the bar have this column, so it is a favourite that always exists. */
+        const val DEFAULT_FAVORITE = "apps"
+
+        const val LABELS_CURRENT = 0
+        const val LABELS_ALL = 1
+
+        const val CLOCK_OFF = 0
+        const val CLOCK_ORIGINAL = 1
+        const val CLOCK_MODERN = 2
 
         const val APP_ICON_TV = 0
         const val APP_ICON_ROUND = 1

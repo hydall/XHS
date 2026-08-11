@@ -1,5 +1,6 @@
 package com.xhl.xmb.data
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -25,7 +26,9 @@ class AppRepository(private val context: Context) {
         val user: UserHandle?,
         val group: Group,
         val key: String,
-        val loadIcon: () -> Drawable?
+        val loadIcon: () -> Drawable?,
+        /** The `android:banner` of the application, null when it declares none. */
+        val loadBanner: () -> Drawable?
     )
 
     fun load(): List<Entry> {
@@ -71,7 +74,8 @@ class AppRepository(private val context: Context) {
                         user = user,
                         group = classify(component.packageName, appInfo),
                         key = component.packageName + "/" + component.className + "/" + user.hashCode(),
-                        loadIcon = { runCatching { info.getBadgedIcon(0) }.getOrNull() }
+                        loadIcon = { runCatching { info.getBadgedIcon(0) }.getOrNull() },
+                        loadBanner = { bannerFor(component) }
                     )
                 )
             }
@@ -98,10 +102,24 @@ class AppRepository(private val context: Context) {
                     user = null,
                     group = classify(activity.packageName, activity.applicationInfo),
                     key = activity.packageName + "/" + activity.name + "/0",
-                    loadIcon = { runCatching { info.loadIcon(pm) }.getOrNull() }
+                    loadIcon = { runCatching { info.loadIcon(pm) }.getOrNull() },
+                    loadBanner = { bannerFor(ComponentName(activity.packageName, activity.name)) }
                 )
             )
         }
+    }
+
+    /**
+     * The wide icon style paints this instead of the launcher icon.
+     *
+     * An activity may declare its own `android:banner` (that is what a Leanback
+     * entry point normally does); everything else falls back to the banner of
+     * the application. Apps that ship neither simply have none.
+     */
+    private fun bannerFor(component: ComponentName): Drawable? {
+        val pm = context.packageManager
+        runCatching { pm.getActivityBanner(component) }.getOrNull()?.let { return it }
+        return runCatching { pm.getApplicationBanner(component.packageName) }.getOrNull()
     }
 
     private fun classify(packageName: String, appInfo: ApplicationInfo?): Group {
