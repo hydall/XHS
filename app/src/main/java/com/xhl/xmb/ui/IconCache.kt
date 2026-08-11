@@ -14,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.annotation.RequiresApi
 import java.util.Collections
@@ -34,7 +35,10 @@ import kotlin.math.roundToInt
  * applied. Nothing is ever squeezed into a different aspect ratio.
  *
  * [get] never blocks: the first call schedules the load and returns null, the
- * view paints a placeholder and is invalidated once the bitmap is ready.
+ * view paints a placeholder and is invalidated once the bitmap is ready. An
+ * icon that is only being loaded again — the application behind it was updated
+ * — keeps the picture it was last drawn with until the new one is there, so an
+ * update is a swap and never a blink back to the placeholder.
  */
 class IconCache(
     val sizePx: Int,
@@ -53,6 +57,32 @@ class IconCache(
 
         /** Width of an icon of the given style, relative to its height. */
         fun aspect(mode: Int): Float = if (mode == MODE_WIDE) WIDE_ASPECT else 1f
+
+        /**
+         * The key one icon is cached under: what the icon belongs to, and which
+         * version of it this is.
+         *
+         * The two are kept apart, and the version is what moves: an application
+         * that was updated asks for a key nothing was ever cached under, so its
+         * artwork is read again rather than served from what the previous
+         * version looked like — while the picture that version was drawn with
+         * is still found under the same identity, and shown until the new one
+         * has been rasterised.
+         */
+        fun key(identity: String, version: Int): String = identity + VERSION + version
+
+        private const val VERSION = '#'
+
+        private fun identityOf(key: String): String = key.substringBeforeLast(VERSION)
+
+        private fun versionOf(key: String): Int =
+            key.substringAfterLast(VERSION, "").toIntOrNull() ?: 0
+
+        /** Left before an icon that would not load is asked for again. */
+        private const val RETRY_MS = 500L
+
+        /** The longest that wait grows to, however often the icon has failed. */
+        private const val RETRY_MAX_MS = 30_000L
     }
 
     /** Nominal height of a rasterised icon; the width follows the style. */
@@ -68,12 +98,51 @@ class IconCache(
     }
 
     /**
+     * The newest key an icon was rasterised under, by identity. What an
+     * application looked like before it was updated is found through this, and
+     * drawn while the version it looks like now is being read.
+     *
+     * Only touched on the main thread: it is read while drawing and written
+     * where a finished bitmap arrives.
+     */
+    private val newest = HashMap<String, String>()
+
+    /** What is known about the icons that would not load, by key. */
+    private val failures = HashMap<String, Failed>()
+
+    /**
+     * An icon that came back empty. It is tried again — a package being
+     * replaced is unreadable for as long as that takes, and the icon of the
+     * version that lands is what should be there afterwards — but with a wait
+     * that grows every time, so an icon that will never load is not asked for
+     * on every frame for the rest of the session.
+     */
+    private class Failed {
+        var count = 0
+        var retryAt = 0L
+    }
+
+    /**
+     * @param key what to cache the icon under, see [IconCache.key]
      * @param icon the launcher icon of the application
      * @param banner its `android:banner`, only consulted by the wide style
      */
     fun get(key: String, icon: () -> Drawable?, banner: (() -> Drawable?)? = null): Bitmap? {
         cache.get(key)?.let { return it }
-        if (!pending.add(key)) return null
+        schedule(key, icon, banner)
+        // Nothing under this key yet. An application that was updated has one
+        // under its previous version, and that is what it goes on being drawn
+        // with until the new artwork is ready — a placeholder here would be a
+        // blink on an icon the user is already looking at.
+        val previous = newest[identityOf(key)] ?: return null
+        if (previous == key) return null
+        return cache.get(previous)
+    }
+
+    private fun schedule(key: String, icon: () -> Drawable?, banner: (() -> Drawable?)?) {
+        val failed = failures[key]
+        if (failed != null && SystemClock.uptimeMillis() < failed.retryAt) return
+        if (!pending.add(key)) return
         try {
             exec.execute {
                 val bmp = try {
@@ -87,19 +156,47 @@ class IconCache(
                     pending.remove(key)
                     if (bmp != null) {
                         cache.put(key, bmp)
+                        failures.remove(key)
+                        remember(key)
                         onLoaded()
+                    } else {
+                        postpone(key)
                     }
                 }
             }
         } catch (t: Throwable) {
             pending.remove(key)
         }
-        return null
+    }
+
+    /**
+     * Puts off the next attempt at an icon that came back empty, twice as long
+     * every time. A package that changes in the meantime is asked for under a
+     * new key, which carries none of this and is tried at once.
+     */
+    private fun postpone(key: String) {
+        val failed = failures.getOrPut(key) { Failed() }
+        val wait = RETRY_MS shl failed.count.coerceAtMost(6)
+        failed.count++
+        failed.retryAt = SystemClock.uptimeMillis() + wait.coerceAtMost(RETRY_MAX_MS)
+    }
+
+    /**
+     * Notes [key] as what its icon is drawn from now. Two versions of the same
+     * icon can be rasterised at once and finish in either order, so an older
+     * one arriving late is not allowed to take the place of a newer one.
+     */
+    private fun remember(key: String) {
+        val identity = identityOf(key)
+        val known = newest[identity]
+        if (known == null || versionOf(known) <= versionOf(key)) newest[identity] = key
     }
 
     fun clear() {
         cache.evictAll()
         pending.clear()
+        newest.clear()
+        failures.clear()
     }
 
     fun shutdown() {

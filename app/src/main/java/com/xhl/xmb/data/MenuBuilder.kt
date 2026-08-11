@@ -232,7 +232,7 @@ class MenuBuilder(
     private fun appItem(entry: AppRepository.Entry): XmbItem = XmbItem(
         id = entry.key,
         label = entry.label,
-        iconKey = entry.key,
+        iconKey = entry.iconKey,
         iconLoader = entry.loadIcon,
         bannerLoader = entry.loadBanner,
         action = XmbAction.Launch { source -> host.launchApp(entry, source) },
@@ -841,7 +841,7 @@ class MenuBuilder(
                 id = "cc_order_" + id + "_" + entry.packageName,
                 label = entry.label,
                 sub = position(index, entries.size),
-                iconKey = entry.key,
+                iconKey = entry.iconKey,
                 iconLoader = entry.loadIcon,
                 bannerLoader = entry.loadBanner,
                 action = XmbAction.Submenu { customCategoryAppMoves(id, entry.packageName) }
@@ -905,7 +905,7 @@ class MenuBuilder(
                 id = "cc_app_" + id + "_" + entry.key,
                 label = entry.label,
                 sub = s(if (assigned) R.string.cc_assigned else R.string.cc_not_assigned),
-                iconKey = entry.key,
+                iconKey = entry.iconKey,
                 iconLoader = entry.loadIcon,
                 bannerLoader = entry.loadBanner,
                 action = XmbAction.Command {

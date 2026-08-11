@@ -4,12 +4,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import com.xhl.xmb.ui.IconCache
 import java.text.Collator
 
 /**
@@ -26,10 +29,43 @@ class AppRepository(private val context: Context) {
         val user: UserHandle?,
         val group: Group,
         val key: String,
+        /**
+         * [key] with the version of the package written after it, so an
+         * application that was updated no longer answers to the key its
+         * artwork was cached under. See [IconCache.key].
+         */
+        val iconKey: String,
         val loadIcon: () -> Drawable?,
         /** The `android:banner` of the application, null when it declares none. */
         val loadBanner: () -> Drawable?
     )
+
+    /**
+     * How many times the system has said that a package changed, per package,
+     * plus one count for "all of them". Both only ever go up, so the two added
+     * together name every state a package has been in, in the order it was in
+     * them: that number is what [Entry.iconKey] carries.
+     *
+     * Read on the loading thread and written from wherever the system is
+     * listened to, hence the lock around the pair.
+     */
+    private val changes = HashMap<String, Int>()
+    private var epoch = 0
+
+    /** Said when the system reports that one package was added, changed or removed. */
+    @Synchronized
+    fun invalidate(packageName: String) {
+        changes[packageName] = (changes[packageName] ?: 0) + 1
+    }
+
+    /** Said when what changed is not known package by package. */
+    @Synchronized
+    fun invalidateAll() {
+        epoch++
+    }
+
+    @Synchronized
+    private fun version(packageName: String): Int = epoch + (changes[packageName] ?: 0)
 
     fun load(): List<Entry> {
         val entries = ArrayList<Entry>(128)
@@ -66,6 +102,8 @@ class AppRepository(private val context: Context) {
                 } catch (t: Throwable) {
                     null
                 }
+                val key =
+                    component.packageName + "/" + component.className + "/" + user.hashCode()
                 out.add(
                     Entry(
                         label = info.label?.toString().orEmpty().ifEmpty { component.packageName },
@@ -73,8 +111,9 @@ class AppRepository(private val context: Context) {
                         className = component.className,
                         user = user,
                         group = classify(component.packageName, appInfo),
-                        key = component.packageName + "/" + component.className + "/" + user.hashCode(),
-                        loadIcon = { runCatching { info.getBadgedIcon(0) }.getOrNull() },
+                        key = key,
+                        iconKey = IconCache.key(key, version(component.packageName)),
+                        loadIcon = { iconOf(info, component.packageName) },
                         loadBanner = { bannerFor(component) }
                     )
                 )
@@ -94,6 +133,7 @@ class AppRepository(private val context: Context) {
         for (info in resolved) {
             val activity = info.activityInfo ?: continue
             if (activity.packageName == self) continue
+            val key = activity.packageName + "/" + activity.name + "/0"
             out.add(
                 Entry(
                     label = info.loadLabel(pm)?.toString().orEmpty().ifEmpty { activity.packageName },
@@ -101,13 +141,36 @@ class AppRepository(private val context: Context) {
                     className = activity.name,
                     user = null,
                     group = classify(activity.packageName, activity.applicationInfo),
-                    key = activity.packageName + "/" + activity.name + "/0",
-                    loadIcon = { runCatching { info.loadIcon(pm) }.getOrNull() },
+                    key = key,
+                    iconKey = IconCache.key(key, version(activity.packageName)),
+                    loadIcon = { iconOf(info, activity.packageName) },
                     loadBanner = { bannerFor(ComponentName(activity.packageName, activity.name)) }
                 )
             )
         }
     }
+
+    /**
+     * The launcher icon of an entry, asked of the entry itself first.
+     *
+     * An entry is read once and drawn later, and in between the package may
+     * have been replaced: the object still points at the resources of the
+     * version that is gone, and asking it for the icon then comes back empty.
+     * The package is asked directly in that case, so an application that was
+     * updated is drawn with the icon it has now instead of with nothing.
+     */
+    private fun iconOf(info: LauncherActivityInfo, packageName: String): Drawable? {
+        runCatching { info.getBadgedIcon(0) }.getOrNull()?.let { return it }
+        return applicationIcon(packageName)
+    }
+
+    private fun iconOf(info: ResolveInfo, packageName: String): Drawable? {
+        runCatching { info.loadIcon(context.packageManager) }.getOrNull()?.let { return it }
+        return applicationIcon(packageName)
+    }
+
+    private fun applicationIcon(packageName: String): Drawable? =
+        runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
 
     /**
      * The wide icon style paints this instead of the launcher icon.
