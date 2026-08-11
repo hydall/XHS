@@ -1,8 +1,10 @@
 package com.xhl.xmb
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.AlertDialog
+import android.app.WallpaperManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -52,6 +55,7 @@ import com.xhl.xmb.ui.XmbView
 import com.xhl.xmb.wallpaper.WallpaperView
 import com.xhl.xmb.wave.WaveView
 import java.util.concurrent.Executors
+import java.util.function.Consumer
 
 class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
@@ -91,6 +95,19 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
     /** The search is open and still waiting for its keyboard. */
     private var keyboardWanted = false
     private var keyboardTries = 0
+
+    /** Asked once a launch, so a refused wallpaper is not asked about again. */
+    private var wallpaperPermissionAsked = false
+
+    /**
+     * Told when the platform turns its window blurs on or off — battery saver
+     * is enough to do it — so the launcher moves between blurring behind the
+     * window and blurring a snapshot itself instead of being left with neither.
+     */
+    private val blurEnabledListener = Consumer<Boolean> {
+        backgroundState = -1
+        applyBackground()
+    }
 
     private val reload = Runnable { loadMenu(false) }
 
@@ -243,6 +260,15 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         wallpaper.refresh()
         main.removeCallbacks(clockTick)
         main.post(clockTick)
+        // Whether the platform is willing to blur is watched while we are on
+        // screen; it answers straight away with the state it is in now.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                windowManager.addCrossWindowBlurEnabledListener(blurEnabledListener)
+            } catch (t: Throwable) {
+                // then it is only read when the background is laid out
+            }
+        }
         // A search opened by the Home gesture is still waiting for its keyboard.
         if (keyboardWanted) scheduleKeyboard()
     }
@@ -265,6 +291,13 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         resumed = false
         wave.onPause()
         main.removeCallbacks(clockTick)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                windowManager.removeCrossWindowBlurEnabledListener(blurEnabledListener)
+            } catch (t: Throwable) {
+                // was not registered
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -281,8 +314,8 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      * Coming back from an application it does what it always did: every open
      * column folds back to the bar. Asking for Home while the launcher is
      * already what is on screen, and the bar is already all there is, means
-     * something else is wanted — so the search over everything installed opens.
-     * Asking once more closes it again.
+     * something else is wanted — so the bar travels to the favourite column,
+     * the same one the launcher starts the phone on.
      *
      * The two are told apart by [awaySince], and not by whether the launcher
      * happens to be resumed and focused at this instant: the system pauses it
@@ -296,7 +329,22 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         val alreadyHome = !cameBackFromAnApp()
         if (xmb.closeSearch()) return
         val folded = xmb.resetToRoot()
-        if (!folded && alreadyHome) xmb.openSearch()
+        if (!folded && alreadyHome) goToFavorite(animate = true)
+    }
+
+    /**
+     * Puts the bar on the favourite column. Nothing happens without one: the
+     * launcher is then left wherever it was, which is what "no favourite" means.
+     */
+    private fun goToFavorite(animate: Boolean) {
+        val favorite = prefs.favoriteCategory
+        if (favorite.isEmpty()) {
+            // Only worth doing when the launcher has just started, where there
+            // is nowhere it was left and the applications are the better guess.
+            if (!animate) xmb.selectCategoryById(Prefs.DEFAULT_FAVORITE)
+            return
+        }
+        xmb.selectCategoryById(favorite, animate)
     }
 
     /**
@@ -310,10 +358,18 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         return SystemClock.uptimeMillis() - awaySince > AWAY_GRACE_MS
     }
 
+    /**
+     * Back: a launcher never leaves, so it only closes whatever is open — and
+     * once nothing is, there is nowhere left to go back to and the search over
+     * everything installed opens instead.
+     *
+     * Most of the time this is not what runs: the key event is taken apart in
+     * [dispatchKeyEvent] before it ever becomes a press. It is here for the ways
+     * back arrives without one, the predictive back gesture among them.
+     */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        // a launcher never leaves; back only closes an open sub column
-        xmb.goBack()
+        xmb.backOrSearch()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -394,6 +450,88 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         // snapshot is what blurs, made here and drawn by the wave.
         val windowBlur = applyWindowBlur(if (waveOverWallpaper) 0 else blur)
         wallpaper.setBlur(blur, windowBlur, drawHere = !waveOverWallpaper)
+        // A snapshot is the only blur left, and the wallpaper cannot be read
+        // without being allowed to. Asked for here, where the user has just
+        // turned the blur on, and not at startup for its own sake.
+        if (blur > 0 && !windowBlur) ensureWallpaperReadable()
+    }
+
+    /**
+     * Whether the wallpaper the system is showing can be blurred at all, which
+     * decides whether the slider in Settings has anything to say.
+     *
+     * Two ways lead there: the platform blurs behind the window itself, or the
+     * launcher blurs a snapshot of the wallpaper. The first is not offered by
+     * every device and never covers the wave over the wallpaper; the second
+     * needs a wallpaper that can be read — a still one, and the permission of
+     * this Android version to look at it.
+     */
+    override fun wallpaperBlurWorks(): Boolean {
+        if (prefs.backgroundMode == Prefs.BACKGROUND_WALLPAPER && crossWindowBlur()) return true
+        return !liveWallpaper() && canReadWallpaper()
+    }
+
+    private fun crossWindowBlur(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return try {
+            windowManager.isCrossWindowBlurEnabled
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** A live wallpaper draws itself and has no still image to be snapshotted. */
+    private fun liveWallpaper(): Boolean = try {
+        WallpaperManager.getInstance(this).wallpaperInfo != null
+    } catch (t: Throwable) {
+        false
+    }
+
+    /**
+     * The permission the system wants before it hands over the picture the
+     * wallpaper was set from: the image permission of the version in use.
+     */
+    private fun wallpaperPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            @Suppress("DEPRECATION")
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun canReadWallpaper(): Boolean = try {
+        checkSelfPermission(wallpaperPermission()) == PackageManager.PERMISSION_GRANTED
+    } catch (t: Throwable) {
+        false
+    }
+
+    /**
+     * Asks to be allowed to read the wallpaper, once per launch. A live
+     * wallpaper is left alone: there is no still image behind it, so the
+     * permission would buy nothing.
+     */
+    private fun ensureWallpaperReadable() {
+        if (wallpaperPermissionAsked || canReadWallpaper() || liveWallpaper()) return
+        wallpaperPermissionAsked = true
+        try {
+            requestPermissions(arrayOf(wallpaperPermission()), REQUEST_WALLPAPER)
+        } catch (t: Throwable) {
+            // A version that will not be asked keeps its wallpaper to itself.
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_WALLPAPER) return
+        if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) return
+        // The wallpaper can be read now, so the snapshot that came back empty
+        // is asked for again, and the row that said so is written again.
+        wallpaper.refresh()
+        xmb.rebuild()
     }
 
     /**
@@ -403,12 +541,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      */
     private fun applyWindowBlur(percent: Int): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-        val supported = try {
-            windowManager.isCrossWindowBlurEnabled
-        } catch (t: Throwable) {
-            false
-        }
-        val radius = if (supported) {
+        val radius = if (crossWindowBlur()) {
             (percent / 100f * MAX_BLUR_DP * resources.displayMetrics.density).toInt()
         } else {
             0
@@ -482,7 +615,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
                 xmb.setCategories(categories)
                 if (first && !menuLoaded) {
                     menuLoaded = true
-                    xmb.selectCategoryById("apps")
+                    // Started with the phone: the bar opens on the favourite
+                    // column, already there rather than travelling to it.
+                    goToFavorite(animate = false)
                 }
             }
         }
@@ -758,6 +893,29 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.openSearch()
     }
 
+    /**
+     * Clearing every setting cannot be taken back, and the row that asks for it
+     * sits among rows that only change one thing, so it is asked about first.
+     */
+    override fun resetSettings() {
+        sound.play(XmbSound.NOTICE)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.th_reset)
+            .setMessage(R.string.th_reset_confirm)
+            .setPositiveButton(R.string.th_reset_do) { _, _ ->
+                prefs.reset()
+                applyTheme()
+                applyDisplayPrefs()
+                xmb.setAppIconMode(prefs.appIconMode)
+                // The bar itself is made of settings too — the columns that were
+                // built, the search column, which flavour of bar it is.
+                xmb.rebuild()
+            }
+            .setNegativeButton(R.string.opt_cancel, null)
+            .setOnDismissListener { sound.play(XmbSound.NOTICE_BACK) }
+            .show()
+    }
+
     override fun createCustomCategory() {
         askForName(R.string.cc_new, "") { name ->
             prefs.addCustomCategory(name)
@@ -849,6 +1007,9 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
 
         /** Shorter than this out of sight is a transition, not a visit to an app. */
         const val AWAY_GRACE_MS = 700L
+
+        /** Tag of the one permission request the launcher ever makes. */
+        const val REQUEST_WALLPAPER = 1
 
         /** Left for the Home gesture to finish before the keyboard is asked for. */
         const val KEYBOARD_SETTLE_MS = 180L
