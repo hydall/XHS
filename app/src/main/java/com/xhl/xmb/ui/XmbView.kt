@@ -197,6 +197,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     private var searchReturn: String? = null
 
+    /**
+     * Whether the search has a column of its own on the bar, decided when it is
+     * opened.
+     *
+     * With one it is simply that column: the bar stays where it is, the other
+     * categories stay on screen next to it, and what was found rides on the
+     * search icon exactly as any column rides on its own. Without one — the
+     * setting that takes the search off the bar — there is no column to be, so
+     * the search is the whole screen and the bar gives way to it.
+     */
+    private var searchOnBar = false
+
     /** Where a drag along the bar started, for the same reason. */
     private var dragFrom = 0
 
@@ -560,8 +572,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
             // The line being typed in owns the top of the search, in both
             // control modes: touching it is how the keyboard is called back
-            // when the system decided not to put it up.
-            if (searchOpen && e.y < barY + catIconSel) {
+            // when the system decided not to put it up. It owns it from the
+            // search icon rightwards and no further: with tap control the
+            // categories left of it are on screen throughout the search, and
+            // they are there to be touched.
+            if (searchOpen && e.y < barY + catIconSel &&
+                (!tapMode || e.x > searchX() + itemOffsetX - catSpacing / 2f)
+            ) {
                 callbacks?.onSearchKeyboard()
                 return true
             }
@@ -849,6 +866,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** Where the search sits on the bar, or -1 while the bar has no such column. */
     private fun searchCategoryIndex(): Int = categories.indexOfFirst { it.search }
 
+    /**
+     * How far the search stands from the cross point, in bar slots.
+     *
+     * On the bar it is simply where its column is, so what was found travels
+     * with the bar exactly as any column travels with its icon. With no column
+     * of its own the search is the whole screen, and the whole screen is the
+     * cross point.
+     */
+    private fun searchSlot(): Float {
+        if (!searchOnBar) return 0f
+        val column = searchCategoryIndex()
+        return if (column < 0) 0f else column - catPos
+    }
+
+    private fun searchX(): Float = columnX(searchSlot())
+
     /** Takes the screen over with the search, empty query first. */
     fun openSearch() = openSearchFrom(catIndex)
 
@@ -870,6 +903,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // a column of its own: the search column itself is not one to return to,
         // since standing on it is what opens the search again.
         searchReturn = if (from == column) null else categories.getOrNull(from)?.id
+        searchOnBar = column >= 0
         if (column >= 0 && column != catIndex) jumpCategory(column)
         searchOpen = true
         searchQuery = ""
@@ -1171,9 +1205,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         categoryTargets.clear()
         itemTargets.clear()
 
-        // The menu and the search share the screen for the length of one fold.
+        // The search standing on a column of its own is part of the bar and not
+        // a thing laid over it: the other categories stay exactly where they
+        // are, and the fade is only what the search itself arrives with. A
+        // search with no column is still the whole screen, and there the menu
+        // and the search share it for the length of one fold.
         val searchFade = searchOpenPos
-        val menuFade = 1f - searchFade
+        val menuFade = if (searchOnBar) 1f else 1f - searchFade
 
         // Measured before the columns are drawn, so no name runs under the strip,
         // and drawn after the clock, which owns the corner it starts below.
@@ -1263,9 +1301,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     /**
-     * The search: what is being typed where the bar would be, and everything
-     * that answers to it in a column below, drawn by the same code that draws
-     * every other column.
+     * The search: what is being typed, written along the bar beside the icon it
+     * belongs to, and everything that answers to it in a column below — drawn
+     * by the same code that draws every other column, and where that column's
+     * own place on the bar is.
      */
     private fun drawSearch(canvas: Canvas, fade: Float) {
         drawSearchHeader(canvas, fade)
@@ -1274,25 +1313,38 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             canvas,
             searchItems,
             searchItemPos,
-            columnX(0f),
+            searchX(),
             fade,
-            fade,
+            // A column of the bar is never folded up by the bar moving
+            // sideways: it slides in with its icon, rows already spread, and
+            // only fades. Folding is for the search that has no column and
+            // has to grow out of the cross point instead.
+            if (searchOnBar) 1f else fade,
             searchOpen,
-            1f
+            // The names belong to the column standing on the cross point, the
+            // search among them: they are handed over with the bar rather than
+            // read two columns at once. Off the bar the slot is always nought,
+            // and the search keeps its names throughout.
+            labelFocus(searchSlot())
         )
     }
 
     private fun drawSearchHeader(canvas: Canvas, fade: Float) {
-        val cache = glyphCache ?: return
-        val x = columnX(0f) + itemOffsetX
+        val x = searchX() + itemOffsetX
         val textScale = textSizePreference / 100f
 
-        if (!tapMode) drawGlow(canvas, x, barY, catIconSel * 2.4f, fade * 0.55f)
-        val bmp = cache.get(Glyphs.SEARCH)
-        val side = catIconSel * cache.overscan
-        dst.set(x - side / 2f, barY - side / 2f, x + side / 2f, barY + side / 2f)
-        bitmapPaint.alpha = (fade * 255f).toInt().coerceIn(0, 255)
-        canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+        // The icon, its halo and the name under it belong to the bar wherever
+        // the search has a column there: drawn again here they would only be
+        // laid over themselves, twice as bright and half a frame behind.
+        if (!searchOnBar) {
+            val cache = glyphCache ?: return
+            if (!tapMode) drawGlow(canvas, x, barY, catIconSel * 2.4f, fade * 0.55f)
+            val bmp = cache.get(Glyphs.SEARCH)
+            val side = catIconSel * cache.overscan
+            dst.set(x - side / 2f, barY - side / 2f, x + side / 2f, barY + side / 2f)
+            bitmapPaint.alpha = (fade * 255f).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(bmp, null, dst, bitmapPaint)
+        }
 
         val left = x + textLeft
         val right = width - 24f * scale - insetRight - indexInset
@@ -2565,7 +2617,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         // The band left of the search column is the way back out of it, the
         // same one an open sub column offers.
-        if (searchOpen && y > barY + catIconSel && x < columnX(0f) + itemOffsetX - itemIconSel) {
+        if (searchOpen && y > barY + catIconSel && x < searchX() + itemOffsetX - itemIconSel) {
             closeSearch()
             return
         }
@@ -2583,6 +2635,18 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun tapCategory(index: Int) {
         if (index !in categories.indices) return
+        // The bar is on screen throughout the search, so its icons stay live:
+        // reaching for another column is one of the ways out. When that column
+        // is the one the search would come back to anyway, the touch is spent
+        // on the leaving and there is nowhere left to travel.
+        if (searchOpen && !categories[index].search) {
+            closeSearch(playSound = false)
+            if (targetDepth == 0 && index == catIndex) {
+                callbacks?.onSound(SOUND_BACK)
+                haptic()
+                return
+            }
+        }
         val collapsing = targetDepth != 0
         if (!collapsing && index == catIndex) return
         stopEditingSlider()
