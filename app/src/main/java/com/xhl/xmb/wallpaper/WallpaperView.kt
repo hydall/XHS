@@ -25,17 +25,19 @@ import kotlin.math.roundToInt
  * living, the parallax stays, and no permission is needed to see any of it.
  * This view only lays the two adjustments over it:
  *
- * * **dimming** — a black scrim, so the menu reads over a bright photo;
+ * * **dimming** — a black scrim, so the menu reads over a bright photo. Over
+ *   the system's own wallpaper there is nothing to do: the dimming is asked of
+ *   the window manager, which lays it behind the window rather than in it. Only
+ *   the blurred copy below is dimmed here, because that copy hides it;
  * * **blur** — where the platform cannot blur behind the window itself
  *   (before Android 12, or when the device turned cross window blur off), a
  *   blurred snapshot of the wallpaper is drawn here instead. The activity says
  *   which of the two it is through [setBlur].
  *
- * With the wave over the wallpaper neither of the two will do — the wave's
+ * With the wave over the wallpaper the blur will not do either — the wave's
  * surface lies between the wallpaper and this window, so anything laid over it
- * from up here takes the wave down with the wallpaper. The dimming is then
- * drawn by the wave, and the snapshot made here is handed to it through
- * [snapshotListener] rather than drawn.
+ * from up here takes the wave down with the wallpaper. The snapshot made here
+ * is then handed to the wave through [snapshotListener] rather than drawn.
  */
 class WallpaperView(context: Context) : View(context) {
 
@@ -125,10 +127,12 @@ class WallpaperView(context: Context) : View(context) {
         // over with is whatever the buffer held when it came back around.
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         val bitmap = if (drawsSnapshot) snapshot else null
-        if (bitmap != null && !bitmap.isRecycled) {
-            destination.set(0, 0, width, height)
-            canvas.drawBitmap(bitmap, null, destination, bitmapPaint)
-        }
+        if (bitmap == null || bitmap.isRecycled) return
+        destination.set(0, 0, width, height)
+        canvas.drawBitmap(bitmap, null, destination, bitmapPaint)
+        // Only ever over the snapshot. The wallpaper the system draws is dimmed
+        // behind the window by the window manager, and a scrim laid over it up
+        // here would go down twice — and only as far as the window reaches.
         if (dim > 0) {
             scrimPaint.color = Color.argb((dim * 255 / 100).coerceIn(0, 255), 0, 0, 0)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)

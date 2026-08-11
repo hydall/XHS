@@ -404,12 +404,16 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
      * with an alpha channel of its own it lets the wallpaper through wherever
      * the ribbons are not.
      *
-     * Dimming is a scrim drawn by [WallpaperView], or, with the wave over the
-     * wallpaper, by the wave itself under the ribbons. Blurring is done by the
-     * platform where it can (Android 12 and up), and by a snapshot in the view
-     * where it cannot — and under the wave by the wave, for the same reason the
-     * dimming is: everything above that surface would blur the wave with the
-     * wallpaper, so the snapshot goes down there instead of into the window.
+     * Dimming is asked of the window manager, which lays it behind the whole
+     * window — under the wave's surface, over the wallpaper — rather than
+     * anywhere inside the window. See [applyWindowDim] for why that matters.
+     * What the launcher draws itself of the wallpaper, the blurred snapshot,
+     * is the one thing that hides that dimming, so it carries its own.
+     *
+     * Blurring is done by the platform where it can (Android 12 and up), and by
+     * a snapshot in the view where it cannot — and under the wave by the wave:
+     * everything above that surface would blur the wave with the wallpaper, so
+     * the snapshot goes down there instead of into the window.
      */
     private fun applyBackground() {
         val mode = prefs.backgroundMode
@@ -443,7 +447,10 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
             window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
         }
 
-        // Over the wave the dimming has already been drawn under the ribbons.
+        // The wallpaper the system draws is taken down behind the window; the
+        // copy the launcher draws of it, if the blur made one, is taken down
+        // where it is drawn, since it covers the first.
+        applyWindowDim(dim)
         wallpaper.setDim(if (waveOverWallpaper) 0 else dim)
         // The platform blur takes everything behind the window, the wave
         // included, so under the wave it is not asked for at all: there the
@@ -532,6 +539,36 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         // is asked for again, and the row that said so is written again.
         wallpaper.refresh()
         xmb.rebuild()
+    }
+
+    /**
+     * Takes the wallpaper down by [percent], and does it through the window
+     * manager rather than by painting anything.
+     *
+     * A scrim painted by the launcher is part of the window, and the window is
+     * not the screen. Home is an animation the system runs on the window: it
+     * arrives faded and a little off the screen it is settling into, while the
+     * wallpaper below stays exactly where it was — the wallpaper belongs to the
+     * system, not to this window. Anything painted inside the window travels
+     * with it, so for the length of that animation a painted scrim stops short
+     * of the edges and the wallpaper shows around it undimmed. Nothing drawn in
+     * a window can reach past its own edges to fix that.
+     *
+     * What the window manager lays behind the window is not part of the window.
+     * It goes between the wallpaper and everything the launcher draws — the
+     * wave's own surface included, which is why this works for the wave over
+     * the wallpaper as well as for the wallpaper on its own.
+     */
+    private fun applyWindowDim(percent: Int) {
+        val amount = (percent.coerceIn(0, 100) / 100f)
+        val attributes = window.attributes
+        if (amount > 0f) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+        attributes.dimAmount = amount
+        window.attributes = attributes
     }
 
     /**

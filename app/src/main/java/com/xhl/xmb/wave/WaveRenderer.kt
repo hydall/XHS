@@ -36,9 +36,6 @@ class WaveRenderer : GLSurfaceView.Renderer {
         const val RES = SplineSettings.GRID_RESOLUTION
         const val TEX_W = SplineSettings.SPLINE_TEX_WIDTH
         const val TEX_H = SplineSettings.SPLINE_TEX_HEIGHT
-
-        /** Both ends of the backdrop gradient while it is only the dimming. */
-        val BLACK = floatArrayOf(0f, 0f, 0f)
     }
 
     // ------------------------------------------------------------- programs
@@ -118,7 +115,12 @@ class WaveRenderer : GLSurfaceView.Renderer {
      */
     @Volatile var overWallpaper: Boolean = false
 
-    /** Black laid under the wave over the wallpaper, 0 to 1. */
+    /**
+     * How far down the wallpaper is taken, 0 to 1 — but only the copy of it
+     * drawn here. The wallpaper the system itself draws is dimmed behind the
+     * window by the window manager; this is what is left to do where the blur
+     * has replaced that wallpaper with a picture of our own.
+     */
     @Volatile var wallpaperDim: Float = 0f
 
     /**
@@ -285,7 +287,7 @@ class WaveRenderer : GLSurfaceView.Renderer {
         } else {
             GLES30.glDisable(GLES30.GL_BLEND)
         }
-        if (drawsWallpaper) drawWallpaperBackdrop() else drawBackdrop(toNothing)
+        if (drawsWallpaper) drawWallpaperBackdrop() else if (!toNothing) drawBackdrop()
 
         updateSplineTexture()
 
@@ -318,21 +320,18 @@ class WaveRenderer : GLSurfaceView.Renderer {
     }
 
     /**
-     * What lies under the wave: the theme gradient when the wave is the whole
-     * background, and the dimming — the same quad, black and see-through —
-     * when the wallpaper is behind it. The dimming goes here rather than over
-     * the finished frame so that only the wallpaper is taken down by it.
+     * What lies under the wave when the wave is the whole background: the theme
+     * gradient. Over the wallpaper nothing is drawn here at all — the dimming
+     * that used to go in this place is now laid behind the whole window by the
+     * window manager, which is the one place it can be laid that is not part of
+     * the window and so cannot be carried off by the Home animation.
      */
-    private fun drawBackdrop(overWallpaper: Boolean) {
+    private fun drawBackdrop() {
         if (bgProgram == 0) return
-        val alpha = if (overWallpaper) wallpaperDim.coerceIn(0f, 1f) else 1f
-        if (alpha <= 0f) return
         GLES30.glUseProgram(bgProgram)
-        val s = if (overWallpaper) BLACK else startColor
-        val e = if (overWallpaper) BLACK else endColor
-        GLES30.glUniform3f(bgColorStart, s[0], s[1], s[2])
-        GLES30.glUniform3f(bgColorEnd, e[0], e[1], e[2])
-        GLES30.glUniform1f(bgAlpha, alpha)
+        GLES30.glUniform3f(bgColorStart, startColor[0], startColor[1], startColor[2])
+        GLES30.glUniform3f(bgColorEnd, endColor[0], endColor[1], endColor[2])
+        GLES30.glUniform1f(bgAlpha, 1f)
         GLES30.glUniform2f(bgDir, dirX, dirY)
         GLES30.glUniform1f(bgTMin, tMin)
         GLES30.glUniform1f(bgTSpan, tSpan)

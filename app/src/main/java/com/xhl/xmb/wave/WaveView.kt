@@ -65,10 +65,11 @@ class WaveView(context: Context) : GLSurfaceView(context) {
 
     /**
      * Whether the wave is drawn over the Android wallpaper rather than over its
-     * own gradient. [dim] is the black laid under it, 0 to 1, which over the
-     * wallpaper is drawn here rather than by the window: the window is above
-     * this surface, and a scrim drawn up there would dim the wave along with
-     * the wallpaper.
+     * own gradient. [dim] is how far the wallpaper is taken down, 0 to 1, and
+     * it is only ever used on the blurred copy drawn here: the wallpaper the
+     * system draws is dimmed by the window manager, behind the window and so
+     * below this surface too, but a copy drawn here covers that dimming and
+     * has to carry it itself.
      */
     fun setOverWallpaper(over: Boolean, dim: Float) {
         waveRenderer.wallpaperDim = dim
