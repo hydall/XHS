@@ -37,8 +37,6 @@ class MenuBuilder(
         fun onAppIconModeChanged()
         /** The bar has to be rebuilt: a column was added, edited or removed. */
         fun onCustomCategoriesChanged()
-        /** Opens the search over everything installed, as the second Home does. */
-        fun openSearch()
         fun createCustomCategory()
         fun renameCustomCategory(id: String, currentName: String)
         fun deleteCustomCategory(id: String, name: String)
@@ -73,7 +71,9 @@ class MenuBuilder(
 
     fun build(installed: List<AppRepository.Entry>): List<XmbCategory> {
         apps = installed
-        return barCategories().map { XmbCategory(it.id, it.label, it.glyph, itemsFor(it)) }
+        return barCategories().map {
+            XmbCategory(it.id, it.label, it.glyph, itemsFor(it), it.id == SEARCH_CATEGORY)
+        }
     }
 
     /**
@@ -125,25 +125,12 @@ class MenuBuilder(
         "game" -> group(AppRepository.Group.GAME)
         "network" -> group(AppRepository.Group.NETWORK)
         "friends" -> group(AppRepository.Group.FRIENDS)
-        SEARCH_CATEGORY -> searchColumn()
+        // The search column has no rows: the bar arriving on it is what opens
+        // the search, and the search is the whole screen, so a row asking for it
+        // would be a door standing in a room the user is already in.
+        SEARCH_CATEGORY -> emptyList()
         else -> category.custom?.let { customItems(it) } ?: listOf(emptyItem())
     }
-
-    /**
-     * The search column: one row, and opening it hands the whole screen over to
-     * the search, the same one going back from the bar opens.
-     */
-    private fun searchColumn(): List<XmbItem> = listOf(
-        XmbItem(
-            id = "search_open",
-            label = s(R.string.search_title),
-            sub = s(R.string.search_title_sub),
-            glyph = Glyphs.SEARCH,
-            // Not a Command: this opens something instead of changing a value,
-            // so the menu is not read again behind it and it keeps one sound.
-            action = XmbAction.Launch { host.openSearch() }
-        )
-    )
 
     // -------------------------------------------------------------- columns
 

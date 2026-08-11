@@ -86,5 +86,11 @@ class XmbCategory(
     val id: String,
     val label: String,
     val glyph: String,
-    val items: List<XmbItem>
+    val items: List<XmbItem>,
+    /**
+     * The column the search lives in. It has no rows of its own: standing on it
+     * is the search, so the bar opens it on arrival and puts itself back on the
+     * column it came from when the search is left.
+     */
+    val search: Boolean = false
 )

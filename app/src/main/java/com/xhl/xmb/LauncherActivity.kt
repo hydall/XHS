@@ -1051,10 +1051,6 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.rebuild()
     }
 
-    override fun openSearch() {
-        xmb.openSearch()
-    }
-
     /**
      * Clearing every setting cannot be taken back, and the row that asks for it
      * sits among rows that only change one thing, so it is asked about first.

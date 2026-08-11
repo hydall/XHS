@@ -169,13 +169,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var initialised = false
 
     /**
-     * Search over everything installed, opened by asking for Home once more
-     * while already home.
+     * Search over everything installed: the last column of the bar, and what
+     * asking for Home once more while already home opens.
      *
-     * It is a column like any other, so it is scrolled, tapped and long
-     * pressed the same way; only the bar above it is replaced by what is being
-     * typed. [searchOpenPos] carries the cross fade: the root menu leaves as
-     * the search arrives, and the search stays on screen while it folds away.
+     * The column has nothing in it — standing on it is the search — so the bar
+     * arriving there hands the screen straight over rather than offering a row
+     * to open first. What was found is a column like any other, scrolled,
+     * tapped and long pressed the same way; only the bar above it is replaced
+     * by what is being typed. [searchOpenPos] carries the cross fade: the root
+     * menu leaves as the search arrives, and the search stays on screen while
+     * it folds away.
      */
     private var searchOpen = false
     private var searchOpenPos = 0f
@@ -183,6 +186,19 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private var searchItems: List<XmbItem> = emptyList()
     private var searchIndex = 0
     private var searchItemPos = 0f
+
+    /**
+     * The column the bar stood on when the search took the screen, so leaving
+     * the search — sideways, or by going back — puts it back where it came
+     * from rather than on whatever column happens to sit next to the search.
+     *
+     * Kept as an id and not as a place on the bar: an application installed
+     * while the search is open rebuilds the bar under it.
+     */
+    private var searchReturn: String? = null
+
+    /** Where a drag along the bar started, for the same reason. */
+    private var dragFrom = 0
 
     private val categoryTargets = ArrayList<HitTarget>()
     private val itemTargets = ArrayList<HitTarget>()
@@ -621,9 +637,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (index < 0) return false
         // Already there, and standing still: there is nothing to jump to.
         if (index == catIndex && catPos == index.toFloat()) return false
+        val from = catIndex
+        // The favourite column can be the search, and this is how it is opened:
+        // with the phone, or with a Home asked for at home.
+        val entering = categories[index].search
         catIndex = index
         if (animate) {
-            callbacks?.onSound(SOUND_MOVE)
+            callbacks?.onSound(if (entering) SOUND_ENTER else SOUND_MOVE)
             resetMarquee()
             startCategoryLabel()
         } else {
@@ -631,6 +651,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         resetSelectionTimer()
         invalidate()
+        // Put on the search column rather than seen travelling to it, the
+        // launcher has just started: there is no column it came from, so
+        // leaving the search takes the neighbour, see [leaveSearchColumn].
+        if (entering) openSearchFrom(if (animate) from else index, sound = false)
         return true
     }
 
@@ -822,18 +846,37 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     val isSearchOpen: Boolean
         get() = searchOpen
 
-    /** Takes the screen over with the search column, empty query first. */
-    fun openSearch() {
+    /** Where the search sits on the bar, or -1 while the bar has no such column. */
+    private fun searchCategoryIndex(): Int = categories.indexOfFirst { it.search }
+
+    /** Takes the screen over with the search, empty query first. */
+    fun openSearch() = openSearchFrom(catIndex)
+
+    /**
+     * Opens the search, remembering [from] as the column to come back out on.
+     *
+     * The search is a column of the bar, so asked for anywhere else — the back
+     * gesture, the favourite column — the bar travels there with it: what is on
+     * screen and what the bar stands on stay the same thing. [sound] is left off
+     * where the movement that got here has already been heard.
+     */
+    private fun openSearchFrom(from: Int, sound: Boolean = true) {
         if (searchOpen) return
         stopGlide()
         stopEditingSlider()
         targetDepth = 0
+        val column = searchCategoryIndex()
+        // Where the bar came from is where it goes back to, as long as that is
+        // a column of its own: the search column itself is not one to return to,
+        // since standing on it is what opens the search again.
+        searchReturn = if (from == column) null else categories.getOrNull(from)?.id
+        if (column >= 0 && column != catIndex) jumpCategory(column)
         searchOpen = true
         searchQuery = ""
         searchIndex = 0
         searchItemPos = 0f
         refreshSearchItems()
-        callbacks?.onSound(SOUND_ENTER)
+        if (sound) callbacks?.onSound(SOUND_ENTER)
         callbacks?.onSearchOpened()
         resetMarquee()
         invalidate()
@@ -841,17 +884,51 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     /**
      * Leaves the search. What was found stays on screen while the column folds
-     * away, so it is the last thing to go rather than blinking out at once.
+     * away, so it is the last thing to go rather than blinking out at once, and
+     * the bar comes back on the column the search was reached from.
      */
     fun closeSearch(playSound: Boolean = true): Boolean {
         if (!searchOpen) return false
         stopGlide()
         searchOpen = false
+        leaveSearchColumn()
         if (playSound) callbacks?.onSound(SOUND_BACK)
         callbacks?.onSearchClosed()
         resetMarquee()
         invalidate()
         return true
+    }
+
+    /**
+     * Puts the bar back on the column the search was opened from. It cannot be
+     * left standing on the search column: arriving there is what opens the
+     * search, so staying would open it again the moment the fold is over.
+     */
+    private fun leaveSearchColumn() {
+        val column = searchCategoryIndex()
+        val back = searchReturn
+        searchReturn = null
+        if (column < 0 || catIndex != column) return
+        val target = back?.let { id -> categories.indexOfFirst { it.id == id } } ?: -1
+        // Nothing to return to — the launcher opened on the search column, or
+        // the column it came from is gone — leaves the neighbour, which is the
+        // whole of the bar there is: the search is always its last column.
+        jumpCategory(if (target >= 0) target else column - 1)
+    }
+
+    /**
+     * Moves the bar under the search, on the way in and on the way out.
+     *
+     * It travels rather than being put there, as the bar always does here: on
+     * the way in that is spent behind the fade, and on the way out it is the
+     * point — the bar comes back into view arriving at the column the search
+     * was opened from, so where it went is seen rather than found.
+     */
+    private fun jumpCategory(index: Int) {
+        if (index !in categories.indices || index == catIndex) return
+        catIndex = index
+        resetSelectionTimer()
+        startCategoryLabel()
     }
 
     /** The text typed so far; the host feeds it in from the keyboard. */
@@ -876,9 +953,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     /**
      * Back, from wherever it is asked: it folds one column away, and once there
-     * is nothing left to fold it opens the search over everything installed.
-     * Asking again from there closes it, since the search is then what back has
-     * to leave.
+     * is nothing left to fold it opens the search over everything installed —
+     * taking the bar to the search column with it. Asking again from there
+     * closes it, since the search is then what back has to leave, and the bar
+     * comes back out on the column it was asked from.
      */
     fun backOrSearch() {
         if (goBack()) return
@@ -2111,6 +2189,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (event.actionMasked == MotionEvent.ACTION_UP ||
             event.actionMasked == MotionEvent.ACTION_CANCEL
         ) {
+            // A bar left on the search column opens it here, at the end of the
+            // gesture: taken over halfway through, the search would be pulled
+            // about by a finger that is still dragging the bar. A gesture the
+            // system took away counts as an end too — the bar is standing on
+            // the search either way, and a column with nothing in it is not a
+            // place to leave it.
+            if (dragging && axis == AXIS_X) settleBarDrag()
             axis = AXIS_NONE
             accX = 0f
             accY = 0f
@@ -2148,6 +2233,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             if (editingSlider != null || searchOpen || targetDepth > 0) return
             if (categories.size < 2 || catSpacing <= 0f) return
             dragAnchor = catPos
+            dragFrom = catIndex
         } else {
             // A vertical swipe leaves a slider behind, and leaving it reads the
             // menu again, so this happens before the column is measured.
@@ -2158,6 +2244,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             dragAnchor = activePos()
         }
         dragging = true
+    }
+
+    /**
+     * The end of a drag along the bar: the search opens if that is where the
+     * bar was left, on the column the drag started from.
+     */
+    private fun settleBarDrag() {
+        if (searchOpen || catIndex !in categories.indices) return
+        if (!categories[catIndex].search) return
+        openSearchFrom(dragFrom)
     }
 
     /** The category bar under the finger, one row of icons pulled sideways. */
@@ -2197,13 +2293,19 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun stepBar() {
         val step = catSpacing * 0.42f
         if (step <= 0f) return
+        // Reaching the search, or leaving it, is the whole of the gesture: what
+        // is left of a long swipe must not carry the bar on past the column the
+        // search was opened on or came back to.
+        val wasOpen = searchOpen
         while (accX >= step) {
             accX -= step
             moveHorizontal(1)
+            if (searchOpen != wasOpen) { accX = 0f; return }
         }
         while (accX <= -step) {
             accX += step
             moveHorizontal(-1)
+            if (searchOpen != wasOpen) { accX = 0f; return }
         }
     }
 
@@ -2367,7 +2469,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
     private fun moveHorizontal(delta: Int) {
         // The search is the only thing on screen, so there is nowhere sideways
-        // to go: swiping back the way it came in is what leaves it.
+        // to go: swiping back the way it came in leaves it, and leaves it on the
+        // column it was opened from, see [closeSearch].
         if (searchOpen) {
             if (delta < 0) closeSearch()
             return
@@ -2388,12 +2491,17 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         if (categories.isEmpty()) return
         val next = (catIndex + delta).coerceIn(0, categories.size - 1)
         if (next == catIndex) return
+        val from = catIndex
         catIndex = next
-        callbacks?.onSound(SOUND_MOVE)
+        // Arriving on the search column is arriving in the search itself, so it
+        // is heard as going into something rather than as one more step sideways.
+        val entering = categories[next].search
+        callbacks?.onSound(if (entering) SOUND_ENTER else SOUND_MOVE)
         haptic()
         resetMarquee()
         startCategoryLabel()
         invalidate()
+        if (entering) openSearchFrom(from, sound = false)
     }
 
     private fun setSliderFromX(x: Float) {
@@ -2481,12 +2589,23 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // Reaching for the bar means leaving any open sub column behind.
         if (collapsing) targetDepth = 0
         val moved = index != catIndex
+        val from = catIndex
         catIndex = index
-        callbacks?.onSound(if (moved) SOUND_MOVE else SOUND_BACK)
+        // Touching the search icon is touching the search: it opens where it
+        // stands, like every other column does under a finger.
+        val entering = categories[index].search
+        callbacks?.onSound(
+            when {
+                entering -> SOUND_ENTER
+                moved -> SOUND_MOVE
+                else -> SOUND_BACK
+            }
+        )
         haptic()
         resetMarquee()
         if (moved) startCategoryLabel()
         invalidate()
+        if (entering) openSearchFrom(from, sound = false)
     }
 
     private fun tapItem(target: HitTarget) {
