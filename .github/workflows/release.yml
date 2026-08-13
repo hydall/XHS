@@ -1,0 +1,258 @@
+name: Build Release (Publish)
+
+# Builds a release and publishes it to GitHub Releases. Run by hand only: the
+# branch is picked with GitHub's own "Use workflow from" selector, the tag and
+# the description with the fields below.
+#
+# The signing key is not in the repository; it comes from the secrets
+# KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Without them the
+# run stops at the key check rather than publishing an unsigned APK.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.112). Leave empty for v<version>, computed'
+        required: false
+        type: string
+        default: ''
+      release_notes:
+        description: 'Release description (markdown). Leave empty for the commit log'
+        required: false
+        type: string
+        default: ''
+      prerelease:
+        description: 'Mark as a pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  # ── metadata shared by the jobs below ──────────────────────────────────────
+  metadata:
+    runs-on: ubuntu-latest
+    outputs:
+      version:       ${{ steps.meta.outputs.version }}
+      version_name:  ${{ steps.meta.outputs.version_name }}
+      version_code:  ${{ steps.meta.outputs.version_code }}
+      tag_name:      ${{ steps.meta.outputs.tag_name }}
+      build_date:    ${{ steps.meta.outputs.build_date }}
+      build_branch:  ${{ steps.meta.outputs.build_branch }}
+      git_sha:       ${{ steps.meta.outputs.git_sha }}
+      commits:       ${{ steps.meta.outputs.commits }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          # versionCode is the base plus the commit count, and a shallow clone
+          # would understate it, taking the version backwards. The history is
+          # needed whole.
+          fetch-depth: 0
+
+      - name: Compute metadata
+        id: meta
+        run: |
+          set -euo pipefail
+
+          # The same arithmetic as app/build.gradle.kts: the base (the versionCode
+          # the last build of the original history reached) plus the commits. It is
+          # kept here for the tag and the file name — the APK works its own version
+          # out regardless, and the check below confirms the two agree.
+          VERSION_CODE_BASE=$(sed -n 's/^val versionCodeBase = \([0-9]*\).*/\1/p' app/build.gradle.kts)
+          COMMIT_COUNT=$(git rev-list --count HEAD)
+          VERSION_CODE=$((VERSION_CODE_BASE + COMMIT_COUNT))
+          VERSION="1.0.$VERSION_CODE"
+
+          TAG_NAME="${{ github.event.inputs.tag_name }}"
+          if [ -z "$TAG_NAME" ]; then
+            TAG_NAME="v${VERSION}"
+          fi
+
+          {
+            echo "version=$VERSION"
+            # The versionName inside the APK is the tag without its leading "v".
+            echo "version_name=${TAG_NAME#v}"
+            echo "version_code=$VERSION_CODE"
+            echo "tag_name=$TAG_NAME"
+            echo "build_date=$(date -u '+%d/%m/%Y %H:%M')"
+            echo "build_branch=${{ github.ref_name }}"
+            echo "git_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+          # The log for the description runs from the previous tag, or, where
+          # there are no tags yet, over the last ten commits.
+          git fetch --tags --force
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD 2>/dev/null || true)
+          if [ -n "$PREVIOUS_TAG" ]; then
+            COMMIT_LOG=$(git log "$PREVIOUS_TAG"..HEAD --oneline --no-merges || true)
+          else
+            COMMIT_LOG=$(git log -10 --oneline --no-merges || true)
+          fi
+
+          {
+            echo "commits<<COMMITS_EOF"
+            echo "$COMMIT_LOG" | sed 's/^[a-f0-9]\{7,\} /- /'
+            echo "COMMITS_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+  # ── android ────────────────────────────────────────────────────────────────
+  build-android:
+    needs: metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify signing keystore
+        run: |
+          set -euo pipefail
+          if [ -z "$(printf '%s' "${KEYSTORE_BASE64:-}" | tr -d '[:space:]')" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 is empty or not set — there is nothing to sign the APK with."
+            echo "Settings -> Secrets and variables -> Actions. The value is the key file in base64:"
+            echo '  base64 -w0 xmb.jks'
+            exit 1
+          fi
+          for required in KEYSTORE_PASSWORD KEY_ALIAS; do
+            if [ -z "${!required:-}" ]; then
+              echo "::error::Secret $required is empty or not set — the key cannot be opened without it."
+              exit 1
+            fi
+          done
+          if ! printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/xmb.jks"; then
+            echo "::error::KEYSTORE_BASE64 is not valid base64 — re-create the secret from the key file itself."
+            exit 1
+          fi
+          echo "Key unpacked: $(stat -c%s "$RUNNER_TEMP/xmb.jks") bytes," \
+               "sha256 $(sha256sum "$RUNNER_TEMP/xmb.jks" | cut -c1-16)..."
+          # An empty or mangled key would otherwise surface later, as an AGP error
+          # that says nothing.
+          if ! keytool -list -keystore "$RUNNER_TEMP/xmb.jks" \
+               -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > keytool.log 2>&1; then
+            echo "::error::The key is unreadable, or it has no \"$KEY_ALIAS\" alias."
+            cat keytool.log
+            rm -f keytool.log
+            exit 1
+          fi
+          rm -f keytool.log
+          {
+            echo "XMB_KEYSTORE_FILE=$RUNNER_TEMP/xmb.jks"
+            echo "XMB_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "XMB_KEY_ALIAS=$KEY_ALIAS"
+            echo "XMB_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } >> "$GITHUB_ENV"
+          echo "Key OK — the \"$KEY_ALIAS\" alias reads."
+
+      - name: Build release APK
+        env:
+          XMB_VERSION_NAME: ${{ needs.metadata.outputs.version_name }}
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+
+      # An unsigned build, or a versionCode that went backwards, is noticed on
+      # the phone, at install time. Let it break here.
+      - name: Check the signature and the version of the APK
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          BUILD_TOOLS=$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")
+          "$BUILD_TOOLS/apksigner" verify --print-certs --verbose "$APK"
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | head -1
+          VERSION_CODE=$("$BUILD_TOOLS/aapt2" dump badging "$APK" \
+            | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          EXPECTED=${{ needs.metadata.outputs.version_code }}
+          echo "versionCode=$VERSION_CODE, expected $EXPECTED"
+          # A mismatch means the history did not reach the build whole, and the
+          # update would no longer install on the phone.
+          if [ "$VERSION_CODE" != "$EXPECTED" ]; then
+            echo "::error::versionCode = $VERSION_CODE instead of $EXPECTED — the history did not reach the build whole"
+            exit 1
+          fi
+
+      - name: Rename APK
+        run: |
+          set -euo pipefail
+          mv app/build/outputs/apk/release/app-release.apk \
+             "app/build/outputs/apk/release/XHS-${{ needs.metadata.outputs.tag_name }}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XHS-release-APK
+          path: "app/build/outputs/apk/release/XHS-${{ needs.metadata.outputs.tag_name }}.apk"
+          if-no-files-found: error
+
+  # ── publishing ─────────────────────────────────────────────────────────────
+  release:
+    needs: [metadata, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: XHS-release-*
+          merge-multiple: true
+          path: release-assets/
+
+      - name: Prepare release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          RELEASE_NOTES="${{ github.event.inputs.release_notes }}"
+          if [ -z "$RELEASE_NOTES" ]; then
+            COMMITS="${{ needs.metadata.outputs.commits }}"
+            if [ -n "$COMMITS" ]; then
+              RELEASE_NOTES=$(printf '## Changes\n\n%s' "$COMMITS")
+            else
+              RELEASE_NOTES="Build ${{ needs.metadata.outputs.tag_name }}"
+            fi
+          fi
+          RELEASE_NOTES=$(printf '%s\n\n---\n\nBuilt from `%s` on `%s`, %s UTC.\n\nTo install: download the APK to the phone and allow installation from unknown sources, or `adb install -r XHS-%s.apk`.' \
+            "$RELEASE_NOTES" \
+            "${{ needs.metadata.outputs.git_sha }}" \
+            "${{ needs.metadata.outputs.build_branch }}" \
+            "${{ needs.metadata.outputs.build_date }}" \
+            "${{ needs.metadata.outputs.tag_name }}")
+          {
+            echo "notes<<NOTES_EOF"
+            echo "$RELEASE_NOTES"
+            echo "NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.metadata.outputs.tag_name }}
+          name: XHS ${{ needs.metadata.outputs.tag_name }}
+          body: ${{ steps.notes.outputs.notes }}
+          draft: false
+          prerelease: ${{ github.event.inputs.prerelease == 'true' }}
+          make_latest: ${{ github.event.inputs.prerelease != 'true' }}
+          files: release-assets/*
+          fail_on_unmatched_files: true

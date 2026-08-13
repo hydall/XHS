@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!--
+        Blurring the wallpaper.
+
+        Android 12 and up can blur everything behind the window itself, and where
+        that works nothing below is needed or asked for. Where it does not — an
+        older version, or one of the many devices that ship with window blurs
+        turned off — the launcher blurs a snapshot of the wallpaper instead, and
+        reading the wallpaper is what these guard: the system asks the caller for
+        the image permission of its version before it hands the picture over.
+
+        Asked for at runtime, and only once the user has actually turned the blur
+        on; without it the blur simply does not happen, everything else does.
+    -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
+    <uses-feature
+        android:glEsVersion="0x00030000"
+        android:required="true" />
+
+    <!--
+        Package visibility (Android 11+). A launcher additionally receives full
+        visibility once it actually holds the HOME role, but this keeps the app
+        list working while it is only installed side by side with another home app.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Whoever handles this is the clock app, opened by touching the clock. -->
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_xhs_square"
+        android:roundIcon="@mipmap/ic_xhs_round"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.Xmb">
+
+        <activity
+            android:name=".LauncherActivity"
+            android:clearTaskOnLaunch="true"
+            android:configChanges="keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale"
+            android:enabled="true"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustPan">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.MONKEY" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            An icon style done in the shape of an Android TV banner — a look, and
+            nothing behind it supports television. A LEANBACK_LAUNCHER category
+            therefore has no business here: it lists the app in a television's
+            launcher, and it turns on lint's checks for a TV app, which go on to
+            ask that the touchscreen be declared optional. The icon does not need
+            it — HOME, DEFAULT and LAUNCHER draw it, as they do for the rest.
+        -->
+        <activity-alias
+            android:name=".IconAndroidTv"
+            android:targetActivity=".LauncherActivity"
+            android:icon="@mipmap/ic_xhs_tv_banner"
+            android:banner="@mipmap/ic_xhs_tv_banner"
+            android:label="@string/app_name"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconRound"
+            android:targetActivity=".LauncherActivity"
+            android:icon="@mipmap/ic_xhs_round"
+            android:label="@string/app_name"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconSquare"
+            android:targetActivity=".LauncherActivity"
+            android:icon="@mipmap/ic_xhs_square"
+            android:label="@string/app_name"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconMaterialYou"
+            android:targetActivity=".LauncherActivity"
+            android:icon="@mipmap/ic_xhs_material_you"
+            android:label="@string/app_name"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+
+</manifest>

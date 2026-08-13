@@ -1,0 +1,76 @@
+name: CI (PR checks)
+
+# The gate for pull requests into master. It runs what a machine can check —
+# lint, the unit tests and the build itself — so that a PR is never merged onto
+# a broken tree just because nobody ran them locally.
+#
+# No secrets are needed here and none are used: what is checked is the debug
+# variant, and that one signs itself with Android's own key. Signing is
+# release.yml's business.
+
+on:
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+# A new push to the PR branch makes the run already going pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    name: Lint + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Lint
+        run: ./gradlew --no-daemon lintDebug
+
+      # A failed lint prints only its first error and a path to an HTML report
+      # that still has to be downloaded. The text report sits next to it, so put
+      # that in the log whole, and then the errors again on their own: there are
+      # over a hundred warnings, and without the summary the reason for the
+      # failure drowns in their tail.
+      - name: Show the lint report
+        if: failure()
+        run: |
+          REPORT=$(find app/build -name 'lint-results-debug.txt' | head -1)
+          if [ -z "$REPORT" ]; then
+            echo "no text report found"
+            exit 0
+          fi
+          cat "$REPORT"
+          echo
+          echo "──────── errors only ────────"
+          grep -A4 ': Error:' "$REPORT" || echo "(no errors in the report)"
+
+      - name: Test
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      # The lint report is only read when the step failed, hence uploaded always.
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore

@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">XHS</string>
+
+    <!-- categories -->
+    <string name="cat_settings">Настройки</string>
+    <string name="cat_photo">Фото</string>
+    <string name="cat_music">Музыка</string>
+    <string name="cat_video">Видео</string>
+    <string name="cat_game">Игры</string>
+    <string name="cat_apps">Программы</string>
+    <string name="cat_all_apps">Все приложения</string>
+    <string name="cat_network">Сеть</string>
+    <string name="cat_friends">Друзья</string>
+
+    <string name="users_home_app">Приложение «Главный экран»</string>
+
+    <!-- settings -->
+    <string name="st_theme">Настройки темы</string>
+    <string name="st_interface">Настройки интерфейса</string>
+    <string name="st_interface_sub">Управление, часы, размеры и положение</string>
+    <string name="st_system">Системные настройки</string>
+    <string name="st_about">Информация о XHS</string>
+    <string name="st_about_sub">Версия, автор и благодарности</string>
+
+    <!-- theme settings -->
+    <string name="th_control">Режим управления</string>
+    <string name="th_categories">Категории</string>
+    <string name="th_category_type">Тип категорий</string>
+    <string name="th_category_labels">Подписи категорий</string>
+    <string name="th_index_bar">Алфавитный указатель</string>
+    <string name="th_index_bar_unavailable">%1$s · недоступно в режиме свайпов</string>
+    <string name="th_wallpaper_dim">Затемнение</string>
+    <string name="th_wallpaper_blur">Размытие</string>
+    <string name="th_wallpaper_blur_unavailable">%1$s · для этих обоев недоступно</string>
+    <string name="th_wallpaper_pick">Выбрать обои</string>
+    <string name="th_wallpaper_pick_sub">Открыть системный выбор обоев</string>
+    <string name="th_color">Цвет волны и фона</string>
+    <string name="th_daynight">День / Ночь</string>
+    <string name="th_background_type">Тип обоев</string>
+    <string name="th_background_type_sub">Волна, волна на обоях или только обои</string>
+    <string name="th_wave_type">Тип волны</string>
+    <string name="th_wave_speed">Скорость волны</string>
+    <string name="th_wave_amount">Яркость волны</string>
+    <string name="th_particles">Искры</string>
+    <string name="th_sound">Звуки меню</string>
+    <string name="th_fullscreen">Полный экран</string>
+    <string name="th_landscape">Только альбомная ориентация</string>
+    <string name="th_clock">Часы</string>
+    <string name="th_text_size">Размер текста</string>
+    <string name="th_icon_size">Размер значков</string>
+    <string name="th_app_icon">Стиль значков приложений</string>
+    <string name="th_category_position">Положение категорий</string>
+    <string name="th_item_position">Положение элементов категории</string>
+    <string name="th_reset">Сбросить настройки</string>
+    <string name="th_reset_sub">Все настройки вернутся к исходным</string>
+    <string name="th_reset_confirm">Сбросить все настройки? Свои категории тоже будут удалены, приложения останутся установленными.</string>
+    <string name="th_reset_do">Сбросить</string>
+    <string name="confirm_yes">Да</string>
+    <string name="confirm_no">Нет</string>
+    <string name="th_favorite">Любимая категория</string>
+    <string name="th_search_category">Категория «Поиск»</string>
+
+    <!-- colours -->
+    <string name="color_auto">Оригинальный (по месяцу)</string>
+    <string name="color_auto_sub">Меняет цвет каждый месяц, как на PS3</string>
+    <string name="color_blue">Синий</string>
+    <string name="color_aqua">Бирюзовый</string>
+    <string name="color_green">Зелёный</string>
+    <string name="color_lime">Салатовый</string>
+    <string name="color_yellow">Жёлтый</string>
+    <string name="color_orange">Оранжевый</string>
+    <string name="color_red">Красный</string>
+    <string name="color_pink">Розовый</string>
+    <string name="color_purple">Фиолетовый</string>
+    <string name="color_silver">Серебристый</string>
+    <string name="color_magenta">Пурпурный</string>
+    <string name="color_brown">Коричневый</string>
+    <string name="color_material_you">Material You (цвет обоев)</string>
+    <string name="color_material_you_sub">Цвет, который Android взял из ваших обоев</string>
+    <string name="color_custom">Свой цвет (RGB)</string>
+    <string name="color_custom_sub">Смешать градиент из своего цвета</string>
+    <string name="color_custom_use">Использовать этот цвет</string>
+
+    <!-- values -->
+    <string name="value_selected">Выбрано</string>
+    <string name="value_on">Вкл.</string>
+    <string name="value_off">Выкл.</string>
+    <string name="clock_original">Оригинальные PS3</string>
+    <string name="clock_modern">Современные</string>
+    <string name="clock_psp">PSP</string>
+    <string name="daynight_auto">Автоматически</string>
+    <string name="daynight_day">День</string>
+    <string name="daynight_night">Ночь</string>
+    <string name="speed_slow">Медленно</string>
+    <string name="speed_normal">Обычно</string>
+    <string name="speed_fast">Быстро</string>
+    <string name="amount_low">Слабая</string>
+    <string name="amount_normal">Обычная</string>
+    <string name="amount_high">Сильная</string>
+    <string name="size_small">Маленький</string>
+    <string name="size_normal">Обычный</string>
+    <string name="size_large">Большой</string>
+    <string name="position_up">Вверх</string>
+    <string name="position_centre">По центру</string>
+    <string name="position_down">Вниз</string>
+    <string name="position_left">Влево</string>
+    <string name="position_right">Вправо</string>
+    <string name="wave_ps3">PS3 (XMB)</string>
+    <string name="wave_psp">PSP</string>
+    <string name="drag_to_set">Проведите, чтобы настроить</string>
+    <string name="control_swipe">Свайпы</string>
+    <string name="control_swipe_sub">Свайп двигает курсор, тап открывает</string>
+    <string name="control_tap">Тапы</string>
+    <string name="control_tap_sub">Категория и элемент открываются тапом</string>
+    <string name="app_icon_tv">Широкий</string>
+    <string name="app_icon_round">Круглый</string>
+    <string name="app_icon_square">Квадратный</string>
+    <string name="app_icon_material_you">Скруглённый</string>
+    <string name="app_icon_glass">Стеклянный (Material You)</string>
+    <string name="app_icon_glass_sub">Значок без подложки, вырезанный из волны</string>
+    <string name="labels_current">Только текущая</string>
+    <string name="labels_current_sub">Одна подпись на точке креста, как на PS3</string>
+    <string name="labels_all">Под всеми</string>
+    <string name="labels_all_sub">Подпись под каждым значком полосы</string>
+    <string name="background_wave">Волна XMB</string>
+    <string name="background_wave_sub">Живая волна PS3</string>
+    <string name="background_psp">Волна PSP</string>
+    <string name="background_psp_sub">Две плывущие полосы PSP</string>
+    <string name="background_wallpaper">Обои Android</string>
+    <string name="background_wallpaper_sub">Обои, которые показывает система</string>
+    <string name="background_wave_on_wallpaper">Волна поверх обоев</string>
+    <string name="background_wave_on_wallpaper_sub">Волна, между лентами которой видны обои</string>
+    <string name="percent">%1$d%%</string>
+    <string name="category_standard">Стандартные</string>
+    <string name="category_standard_sub">Колонки PS3, заполняются автоматически</string>
+    <string name="category_custom">Свои категории</string>
+    <string name="category_custom_sub">Настройки, ваши колонки и «Все приложения»</string>
+    <string name="favorite_none">Без любимой</string>
+    <string name="favorite_none_sub">Запуск на «Программах», кнопка «Домой» не двигает полосу</string>
+
+    <!-- custom categories -->
+    <string name="cc_new">Создать категорию</string>
+    <string name="cc_new_sub">Своя колонка на полосе</string>
+    <string name="cc_my_categories_sub">Новая категория и все ваши колонки</string>
+    <string name="cc_name_hint">Название категории</string>
+    <string name="cc_untitled">Категория</string>
+    <string name="cc_apps">Приложения</string>
+    <string name="cc_order">Порядок приложений</string>
+    <string name="cc_order_sub">Расставить пункты колонки вручную</string>
+    <string name="cc_position">%1$d из %2$d</string>
+    <string name="cc_move_left">Переместить влево</string>
+    <string name="cc_move_right">Переместить вправо</string>
+    <string name="cc_move_up">Переместить вверх</string>
+    <string name="cc_move_down">Переместить вниз</string>
+    <string name="cc_move_first">В начало</string>
+    <string name="cc_move_last">В конец</string>
+    <string name="cc_rename">Переименовать</string>
+    <string name="cc_icon">Значок</string>
+    <string name="cc_delete">Удалить категорию</string>
+    <string name="cc_delete_confirm">Удалить эту категорию? Приложения останутся установленными.</string>
+    <string name="cc_assigned">В этой категории</string>
+    <string name="cc_not_assigned">Не в этой категории</string>
+    <string name="cc_empty_sub">Добавьте приложения в Настройки → Категории</string>
+
+    <!-- icon names -->
+    <string name="icon_folder">Папка</string>
+    <string name="icon_apps">Сетка</string>
+    <string name="icon_game">Геймпад</string>
+    <string name="icon_music">Нота</string>
+    <string name="icon_video">Плёнка</string>
+    <string name="icon_photo">Цветок</string>
+    <string name="icon_network">Глобус</string>
+    <string name="icon_friends">Друзья</string>
+    <string name="icon_user">Пользователь</string>
+    <string name="icon_clock">Часы</string>
+    <string name="icon_palette">Палитра</string>
+    <string name="icon_sparkle">Искра</string>
+    <string name="icon_gear">Шестерня</string>
+    <string name="icon_storage">Память</string>
+    <string name="icon_lock">Замок</string>
+    <string name="icon_power">Питание</string>
+    <string name="icon_search">Поиск</string>
+
+    <!-- search -->
+    <string name="search_title">Поиск</string>
+    <string name="search_hint">Поиск приложений</string>
+    <string name="search_found">Найдено: %1$d</string>
+    <string name="search_empty">Ничего не найдено</string>
+    <string name="search_empty_sub">Нет приложения с названием «%1$s»</string>
+
+    <!-- about -->
+    <string name="about_version">Версия</string>
+    <string name="about_author">Автор</string>
+    <string name="about_source">Исходный код</string>
+    <string name="about_wave_ps3">Волна PS3</string>
+    <string name="about_wave_psp">Волна PSP</string>
+    <string name="about_support">Поддержать</string>
+
+    <!-- information page -->
+    <string name="info_back">Назад</string>
+
+    <!-- misc -->
+    <string name="empty_category">Нет приложений</string>
+    <string name="empty_category_sub">В этой категории пока пусто</string>
+    <string name="opt_title">Действия</string>
+    <string name="opt_open">Открыть</string>
+    <string name="opt_app_info">Информация о приложении</string>
+    <string name="opt_uninstall">Удалить</string>
+    <string name="opt_cancel">Отмена</string>
+    <string name="toast_no_handler">Нет приложения для этого действия</string>
+    <string name="apps_count">Приложений: %1$d</string>
+</resources>

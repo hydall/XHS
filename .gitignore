@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+.idea/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+# The signing key is not in the repository: it comes from the Actions secrets or
+# from signing/keystore.properties. Neither the key itself nor the file holding
+# its passwords may land here — anyone who could see the repository could then
+# sign a release with it.
+signing/
+*.jks
+*.p12
+!gradle/wrapper/gradle-wrapper.jar
+.DS_Store
