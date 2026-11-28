@@ -197,8 +197,8 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(K_CATEGORIES_SEEDED, v).apply()
 
     /**
-     * Swipe control: a sideways swipe moves the bar one column at most, however
-     * far the finger travelled.
+     * A sideways swipe moves the bar one column at most, however far the finger
+     * travelled. Both control modes drag the bar, so it applies to both.
      */
     var singleColumnSwipe: Boolean
         get() = sp.getBoolean(K_SINGLE_COLUMN_SWIPE, false)

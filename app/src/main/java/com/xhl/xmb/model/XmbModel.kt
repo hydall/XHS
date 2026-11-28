@@ -53,12 +53,18 @@ sealed class XmbAction {
     /**
      * A list put in order by dragging: the whole screen given over to the rows
      * of [provider], each picked up and dropped where it belongs, see
-     * [com.xhl.xmb.ui.XmbReorderScreen]. [commit] is handed the ids of the rows
-     * in their new order every time one is dropped somewhere else.
+     * [com.xhl.xmb.ui.XmbReorderScreen]. [commit] is handed the ids of the
+     * movable rows in their new order every time one is dropped somewhere else.
+     *
+     * With [toggle] the page also picks what is in the list: touching a row
+     * hands its id to [toggle] and the rows are read again. Rows marked
+     * [XmbItem.dimmed] are the ones left out; they are listed after the others,
+     * faded, and cannot be dragged.
      */
     class Reorder(
         val provider: () -> List<XmbItem>,
-        val commit: (List<String>) -> Unit
+        val commit: (List<String>) -> Unit,
+        val toggle: ((String) -> Unit)? = null
     ) : XmbAction()
 
     /** Closes the current sub column. */

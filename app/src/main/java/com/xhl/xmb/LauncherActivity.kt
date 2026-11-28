@@ -885,8 +885,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.showClock = prefs.clockMode != Prefs.CLOCK_OFF
         xmb.clockStyle = prefs.clockMode
         xmb.tapMode = prefs.controlMode == Prefs.CONTROL_TAP
-        xmb.singleColumnSwipe =
-            prefs.controlMode == Prefs.CONTROL_SWIPE && prefs.singleColumnSwipe
+        xmb.singleColumnSwipe = prefs.singleColumnSwipe
         xmb.allCategoryLabels = prefs.categoryLabels == Prefs.LABELS_ALL
         xmb.indexBar = prefs.indexBar
         xmb.setLayoutPreferences(

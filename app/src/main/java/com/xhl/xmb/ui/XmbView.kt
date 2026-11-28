@@ -964,24 +964,26 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         reorder.close(playSound, immediate = !playSound)
 
     /**
-     * Gives the whole screen over to [items] to be put in order by dragging;
-     * [commit] is handed the new order of their ids after every drop that
-     * changed it, and the menu behind is read again so it shows that order.
+     * Gives the whole screen over to the rows of [action] to be put in order by
+     * dragging, and picked in or out where the action can do that. The menu
+     * behind is read again after every change, so it shows what was done.
      */
-    private fun openReorder(
-        title: String,
-        glyph: String?,
-        items: List<XmbItem>,
-        commit: (List<String>) -> Unit
-    ) {
-        if (items.size < 2) return
+    private fun openReorder(title: String, glyph: String?, action: XmbAction.Reorder) {
         stopGlide()
         stopEditingSlider()
         panel.close(playSound = false)
-        reorder.open(title, glyph, items) { ids ->
-            commit(ids)
-            rebuild()
-        }
+        val toggle = action.toggle
+        reorder.open(
+            title, glyph, action.provider,
+            commit = { ids ->
+                action.commit(ids)
+                rebuild()
+            },
+            toggle = if (toggle == null) null else { id ->
+                toggle(id)
+                rebuild()
+            }
+        )
         invalidate()
     }
 
@@ -1117,6 +1119,27 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun searchCategoryIndex(): Int = categories.indexOfFirst { it.search }
 
     /**
+     * The search was asked for inside All applications: that column itself is
+     * then the search, its own rows filtered by what is typed, instead of the
+     * search taking the screen. It ends as soon as the bar leaves the column.
+     */
+    private var searchInApps = false
+
+    /** The column of All applications that leads into the search, or -1. */
+    private fun appsSearchIndex(): Int = categories.indexOfFirst { it.opensSearch }
+
+    /**
+     * The column the search is typed into right now, or would be: the search
+     * column where the bar has one, otherwise All applications while the search
+     * was asked for in it.
+     */
+    private fun searchHostIndex(): Int {
+        val column = searchCategoryIndex()
+        if (column >= 0) return column
+        return if (searchInApps) appsSearchIndex() else -1
+    }
+
+    /**
      * Asks for the search, from wherever it was asked for: the back gesture at
      * the root of the menu, Home asked of the launcher whose favourite column
      * this is.
@@ -1126,12 +1149,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * the bar, so the search takes the screen instead.
      */
     fun openSearch() {
-        val column = searchCategoryIndex()
+        var column = searchCategoryIndex()
         if (column < 0) {
-            openSearchOverlay()
+            // No search column: the search is typed into All applications, the
+            // list it would search anyway. Only a bar with neither falls back
+            // to the search that takes the screen.
+            column = appsSearchIndex()
+            if (column < 0) {
+                openSearchOverlay()
+                return
+            }
+            searchInApps = true
+        }
+        if (columnSearch && catIndex == column && targetDepth == 0) {
+            callbacks?.onSearchKeyboard()
             return
         }
-        if (columnSearch && catIndex == column && targetDepth == 0) return
         stopGlide()
         stopEditingSlider()
         val from = catIndex
@@ -1192,8 +1225,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * the whole of the bar and there is nowhere to step to.
      */
     private fun leaveSearchColumn(): Boolean {
-        val column = searchCategoryIndex()
+        val column = searchHostIndex()
         if (column < 0 || catIndex != column) return false
+        // Searching inside All applications is left where it is: the column
+        // simply goes back to being the whole list.
+        if (!categories[column].search) {
+            searchInApps = false
+            syncSearchColumn()
+            return true
+        }
         val back = searchReturn?.let { id -> categories.indexOfFirst { it.id == id } } ?: -1
         val target = if (back >= 0) back else column - 1
         if (target !in categories.indices) return false
@@ -1213,8 +1253,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * never up over a column that is not the search.
      */
     private fun syncSearchColumn(from: Int = -1) {
-        val wanted = !searchOpen && targetDepth == 0 &&
-            categories.getOrNull(catIndex)?.search == true
+        val host = searchHostIndex()
+        val wanted = !searchOpen && targetDepth == 0 && host >= 0 && catIndex == host
+        // Searching in All applications lasts as long as the bar stays there.
+        if (!wanted) searchInApps = false
         if (wanted == columnSearch) return
         columnSearch = wanted
         // Entered on the whole list and left with nothing typed: the query
@@ -1236,13 +1278,14 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      * where the row the user is on is not to be lost.
      */
     private fun refreshSearchColumn(keepCursor: Boolean) {
-        val column = searchCategoryIndex()
+        val column = if (columnSearch) searchHostIndex()
+            else searchCategoryIndex().takeIf { it >= 0 } ?: appsSearchIndex()
         if (column < 0) return
         val was = categories[column]
         val standingOn = was.items.getOrNull(catItemIndex.getOrNull(column) ?: 0)?.id
         val items = callbacks?.onSearch(searchQuery).orEmpty()
         categories = categories.toMutableList().also {
-            it[column] = XmbCategory(was.id, was.label, was.glyph, items, true)
+            it[column] = XmbCategory(was.id, was.label, was.glyph, items, was.search, was.opensSearch)
         }
         if (column !in catItemIndex.indices) return
         if (keepCursor) {
@@ -1269,6 +1312,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     fun suspendSearch() {
         closeSearch(playSound = false)
+        searchInApps = false
         if (!columnSearch) return
         columnSearch = false
         searchQuery = ""
@@ -1845,7 +1889,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // the line goes to the right of the icon, where the names of the
             // rows are, and keeps the name below it for every other column and
             // for this one as soon as the bar has moved on.
-            if (columnSearch && c == catIndex && categories[c].search) {
+            if (columnSearch && c == catIndex && c == searchHostIndex()) {
                 if (open < 0.996f) {
                     drawSearchLine(
                         canvas, x, alpha * (1f - open), categories[c].items, caret = true
@@ -3360,7 +3404,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             }
 
             is XmbAction.Reorder -> {
-                openReorder(item.label, item.glyph, action.provider(), action.commit)
+                openReorder(item.label, item.glyph, action)
             }
 
             is XmbAction.Info -> {

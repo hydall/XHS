@@ -490,6 +490,11 @@ class MenuBuilder(
             glyph = Glyphs.WRENCH,
             action = XmbAction.Submenu { controlItems() }
         ),
+        // How far one sideways swipe may carry the bar, in either control mode.
+        toggle(
+            "th_single_column", R.string.th_single_column, Glyphs.WRENCH,
+            prefs.singleColumnSwipe
+        ) { prefs.singleColumnSwipe = it },
         XmbItem(
             id = "th_category_labels",
             label = s(R.string.th_category_labels),
@@ -739,25 +744,10 @@ class MenuBuilder(
         return context.getString(R.string.th_wallpaper_blur_unavailable, value)
     }
 
-    /**
-     * The two ways of driving the cross, and under the swipes what belongs to
-     * them alone: whether a sideways swipe may cross more than one column.
-     */
-    private fun controlItems(): List<XmbItem> {
-        val items = arrayListOf(
-            controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
-            controlItem(Prefs.CONTROL_TAP, R.string.control_tap, R.string.control_tap_sub, Glyphs.TOUCH)
-        )
-        if (prefs.controlMode == Prefs.CONTROL_SWIPE) {
-            items.add(
-                toggle(
-                    "th_single_column", R.string.th_single_column, Glyphs.WRENCH,
-                    prefs.singleColumnSwipe
-                ) { prefs.singleColumnSwipe = it }
-            )
-        }
-        return items
-    }
+    private fun controlItems(): List<XmbItem> = listOf(
+        controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
+        controlItem(Prefs.CONTROL_TAP, R.string.control_tap, R.string.control_tap_sub, Glyphs.TOUCH)
+    )
 
     private fun controlItem(mode: Int, labelRes: Int, subRes: Int, glyph: String): XmbItem = XmbItem(
         id = "control_$mode",
@@ -971,31 +961,21 @@ class MenuBuilder(
     private fun customCategoryItems(id: String): List<XmbItem> {
         val category = prefs.customCategory(id) ?: return emptyList()
         val items = ArrayList<XmbItem>()
+        // What is in the column and in what order, on one page: every
+        // application listed, the ones in the column first and draggable.
         items.add(
             XmbItem(
                 id = "cc_apps_$id",
                 label = s(R.string.cc_apps),
                 sub = context.getString(R.string.apps_count, category.packages.size),
                 glyph = Glyphs.APPS,
-                action = XmbAction.Submenu { customCategoryApps(id) }
-            )
-        )
-        if (assigned(category).distinctBy { it.packageName }.size > 1) {
-            items.add(
-                XmbItem(
-                    id = "cc_order_$id",
-                    label = s(R.string.cc_order),
-                    sub = s(R.string.cc_drag_sub),
-                    glyph = Glyphs.UP,
-                    action = XmbAction.Reorder(
-                        provider = { customCategoryOrder(id) },
-                        commit = { packages ->
-                            prefs.reorderCustomCategoryApps(id, packages)
-                        }
-                    )
+                action = XmbAction.Reorder(
+                    provider = { customCategoryPage(id) },
+                    commit = { packages -> prefs.reorderCustomCategoryApps(id, packages) },
+                    toggle = { packageName -> prefs.toggleCustomCategoryApp(id, packageName) }
                 )
             )
-        }
+        )
         items.add(
             XmbItem(
                 id = "cc_rename_$id",
@@ -1027,48 +1007,28 @@ class MenuBuilder(
     }
 
     /**
-     * The applications of one column in their order, as rows to be dragged:
-     * the id of each row is the package it stands for.
+     * The page a column's applications are chosen and ordered on, the way
+     * Niagara Launcher edits a category: the applications in the column first,
+     * in their order, then every other one installed, faded. The id of each
+     * row is the package it stands for.
      */
-    private fun customCategoryOrder(id: String): List<XmbItem> {
+    private fun customCategoryPage(id: String): List<XmbItem> {
         val category = prefs.customCategory(id) ?: return emptyList()
-        return assigned(category).distinctBy { it.packageName }.map { entry ->
-            XmbItem(
-                id = entry.packageName,
-                label = entry.label,
-                iconKey = entry.iconKey,
-                iconLoader = entry.loadIcon,
-                bannerLoader = entry.loadBanner
-            )
-        }
+        val inside = assigned(category).distinctBy { it.packageName }
+        val taken = inside.map { it.packageName }.toHashSet()
+        val outside = apps.distinctBy { it.packageName }.filter { it.packageName !in taken }
+        return inside.map { pageRow(it, true) } + outside.map { pageRow(it, false) }
     }
 
-    /**
-     * Every application installed, the way Niagara Launcher edits a category:
-     * the whole list stays in front of the user, and what is not in the column
-     * is faded rather than taken away, so adding or taking out an application is
-     * one touch on it wherever it is.
-     */
-    private fun customCategoryApps(id: String): List<XmbItem> {
-        val category = prefs.customCategory(id) ?: return emptyList()
-        val items = apps.distinctBy { it.packageName }.map { entry ->
-            val assigned = category.packages.contains(entry.packageName)
-            XmbItem(
-                id = "cc_app_" + id + "_" + entry.key,
-                label = entry.label,
-                sub = s(if (assigned) R.string.cc_assigned else R.string.cc_not_assigned),
-                iconKey = entry.iconKey,
-                iconLoader = entry.loadIcon,
-                bannerLoader = entry.loadBanner,
-                dimmed = !assigned,
-                action = XmbAction.Command {
-                    prefs.toggleCustomCategoryApp(id, entry.packageName)
-                    host.onCustomCategoriesChanged()
-                }
-            )
-        }
-        return items.ifEmpty { listOf(emptyItem()) }
-    }
+    private fun pageRow(entry: AppRepository.Entry, inside: Boolean): XmbItem = XmbItem(
+        id = entry.packageName,
+        label = entry.label,
+        sub = s(if (inside) R.string.cc_assigned else R.string.cc_not_assigned),
+        iconKey = entry.iconKey,
+        iconLoader = entry.loadIcon,
+        bannerLoader = entry.loadBanner,
+        dimmed = !inside
+    )
 
     private fun customCategoryGlyphs(id: String): List<XmbItem> {
         val category = prefs.customCategory(id) ?: return emptyList()

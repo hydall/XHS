@@ -56,10 +56,10 @@ interface of the PlayStation 3 and PSP.
 - **Three ways to show apps** — one All applications column, category columns, or category columns followed by All applications.
 - **Automatic categorization** — on first start the PS3 columns (Photo, Music, Video, Game, Network, Friends) are created as editable categories from Android category flags.
 - **Alphabet index bar** — scroll quickly through your apps by the first letter of their name.
-- **Search** — press back on the main screen, tap the open All applications icon, or move past it to the right. With categories only, a dedicated search column can be enabled instead.
-- **Custom categories** — create your own columns with custom names and icons. Pick their
-  applications from the full app list (apps outside the category are dimmed), and drag
-  columns and applications into order.
+- **Search** — press back on the main screen, tap the open All applications icon, or move past it to the right: the keyboard opens and All applications itself is filtered as you type. With app categories only, a dedicated search column can be enabled instead.
+- **App categories** — create your own columns with custom names and icons. One page lists
+  every application: tap to add or remove (apps outside the category are dimmed), drag
+  to reorder. Columns are reordered by dragging too.
 - **One column per swipe** — optionally limit a sideways swipe to a single column.
 - **Favourite category** — you can choose the column the launcher opens on at boot and returns to
   when pressing Home.

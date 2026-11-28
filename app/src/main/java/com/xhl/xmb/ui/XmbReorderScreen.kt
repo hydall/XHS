@@ -10,6 +10,7 @@ import android.graphics.Typeface
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import com.xhl.xmb.R
 import com.xhl.xmb.model.XmbItem
@@ -33,8 +34,17 @@ import kotlin.math.roundToInt
  * order is handed to the host straight away, so there is nothing to save and
  * nothing to lose by leaving.
  *
- * With keys the cursor walks the rows; the confirm key picks the row up and up
- * and down carry it, and the confirm key again puts it down.
+ * It can also pick what is in the list, the way Niagara Launcher edits a
+ * category: every application is listed, the ones in the category first and
+ * in their order, the rest after them faded. Touching a row takes it in or out.
+ * Only the rows that are in can be carried.
+ *
+ * The list scrolls like any other list on the phone: it follows the finger and
+ * keeps going when it is thrown.
+ *
+ * With keys the cursor walks the rows; the confirm key picks the row up (or,
+ * on a page that picks, takes it in or out, and right picks it up) and up and
+ * down carry it, and the confirm key again puts it down.
  */
 class XmbReorderScreen(
     private val context: Context,
@@ -62,6 +72,12 @@ class XmbReorderScreen(
         const val BLUR_STEPS = 8f
         const val DISMISS_FRACTION = 0.18f
         const val ELLIPSIS = "…"
+
+        /** How much of a row that is left out of the list is still drawn. */
+        const val DIMMED_ALPHA = 0.35f
+
+        /** How fast a thrown list loses its speed, per second. */
+        const val FLING_DECAY = 3.2f
     }
 
     // ---------------------------------------------------------------- state
@@ -85,6 +101,14 @@ class XmbReorderScreen(
     /** Where each row is drawn, in slots; animated towards its index. */
     private var slots = FloatArray(0)
     private var commit: ((List<String>) -> Unit)? = null
+    private var provider: (() -> List<XmbItem>)? = null
+    private var toggle: ((String) -> Unit)? = null
+
+    /** The coast of a thrown list, in pixels a second. */
+    private var flingVelocity = 0f
+    private var velocity: VelocityTracker? = null
+    private val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
+    private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
 
     /** The row the keys are on. */
     private var cursor = 0
@@ -181,7 +205,7 @@ class XmbReorderScreen(
         override fun onLongPress(e: MotionEvent) {
             if (!isOpen || held >= 0 || axis != AXIS_NONE) return
             val index = rowAt(e.y)
-            if (index >= 0) pickUp(index, e.y, byKeys = false)
+            if (movable(index)) pickUp(index, e.y, byKeys = false)
         }
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
@@ -191,7 +215,10 @@ class XmbReorderScreen(
                 return true
             }
             val index = rowAt(e.y)
-            if (index >= 0 && index != cursor) {
+            if (index < 0) return true
+            if (toggle != null) {
+                toggleRow(index)
+            } else if (index != cursor) {
                 cursor = index
                 host.onReorderSound(XmbView.SOUND_MOVE)
                 host.onReorderInvalidate()
@@ -207,11 +234,21 @@ class XmbReorderScreen(
      * [commit] is handed the ids of the rows every time a drop changes their
      * order. A list of less than two rows has no order to set and is not opened.
      */
-    fun open(title: String, glyph: String?, items: List<XmbItem>, commit: (List<String>) -> Unit) {
-        if (items.size < 2) return
+    fun open(
+        title: String,
+        glyph: String?,
+        provider: () -> List<XmbItem>,
+        commit: (List<String>) -> Unit,
+        toggle: ((String) -> Unit)? = null
+    ) {
+        val items = provider()
+        if (items.isEmpty() || (toggle == null && items.size < 2)) return
         this.title = title
         this.glyph = glyph
         this.commit = commit
+        this.provider = provider
+        this.toggle = toggle
+        flingVelocity = 0f
         rows.clear()
         rows.addAll(items)
         slots = FloatArray(items.size) { it.toFloat() }
@@ -231,6 +268,7 @@ class XmbReorderScreen(
         val was = isOpen
         if (held >= 0) drop()
         isOpen = false
+        flingVelocity = 0f
         axis = AXIS_NONE
         if (immediate) {
             openPos = 0f
@@ -280,7 +318,15 @@ class XmbReorderScreen(
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             KeyEvent.KEYCODE_BUTTON_A -> {
-                if (held >= 0) drop() else pickUp(cursor, 0f, byKeys = true)
+                when {
+                    held >= 0 -> drop()
+                    toggle != null -> toggleRow(cursor)
+                    movable(cursor) -> pickUp(cursor, 0f, byKeys = true)
+                }
+            }
+
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (held >= 0) drop() else if (movable(cursor)) pickUp(cursor, 0f, byKeys = true)
             }
 
             KeyEvent.KEYCODE_DPAD_UP -> step(-1)
@@ -300,11 +346,15 @@ class XmbReorderScreen(
                 downX = event.x
                 downY = event.y
                 axis = AXIS_NONE
+                // A finger on a coasting list catches it where it is.
+                flingVelocity = 0f
                 scrollAnchor = scroll
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain()
                 // The grip is there to be dragged: it picks the row up at once,
                 // without the wait a hold on the rest of the row needs.
                 val index = rowAt(event.y)
-                if (index >= 0 && held < 0 && event.x > contentRight - gripWidth * 1.6f) {
+                if (movable(index) && held < 0 && event.x > contentRight - gripWidth * 1.6f) {
                     pickUp(index, event.y, byKeys = false)
                 }
             }
@@ -331,10 +381,23 @@ class XmbReorderScreen(
 
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_CANCEL -> {
-                if (held >= 0 && !heldByKeys) drop()
+                if (held >= 0 && !heldByKeys) {
+                    drop()
+                } else if (axis == AXIS_Y && event.actionMasked == MotionEvent.ACTION_UP) {
+                    // Thrown: the list carries on at the speed the finger had.
+                    velocity?.let {
+                        it.addMovement(event)
+                        it.computeCurrentVelocity(1000, maxFling)
+                        val v = -it.yVelocity
+                        if (abs(v) > minFling && scrollMax > 0f) flingVelocity = v
+                    }
+                }
+                velocity?.recycle()
+                velocity = null
                 axis = AXIS_NONE
             }
         }
+        if (event.actionMasked != MotionEvent.ACTION_UP) velocity?.addMovement(event)
         // Once a row is picked up the gesture is a carry and nothing else: the
         // detector is not shown the rest of it, so the drop is not also a tap.
         if (held < 0 || event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -355,7 +418,7 @@ class XmbReorderScreen(
         held = index
         cursor = index
         heldByKeys = byKeys
-        heldFrom = rows.map { it.id }
+        heldFrom = rows.filter { !it.dimmed }.map { it.id }
         grabOffset = y - rowCenter(slots[index])
         fingerY = y
         host.onReorderSound(XmbView.SOUND_ENTER)
@@ -368,8 +431,9 @@ class XmbReorderScreen(
         if (held < 0 || rowHeight <= 0f) return
         val centre = fingerY - grabOffset
         val wanted = ((centre - listTop + scroll) / rowHeight - 0.5f)
-        slots[held] = wanted.coerceIn(-0.5f, rows.size - 0.5f)
-        val target = floor(wanted + 0.5f).toInt().coerceIn(0, rows.size - 1)
+        val last = lastMovable()
+        slots[held] = wanted.coerceIn(-0.5f, last + 0.5f)
+        val target = floor(wanted + 0.5f).toInt().coerceIn(0, last)
         if (target != held) moveHeld(target)
     }
 
@@ -392,7 +456,7 @@ class XmbReorderScreen(
     /** The keys: one row along, carrying the held row with it if there is one. */
     private fun step(delta: Int) {
         if (rows.isEmpty()) return
-        val next = (cursor + delta).coerceIn(0, rows.size - 1)
+        val next = (cursor + delta).coerceIn(0, if (held >= 0) lastMovable() else rows.size - 1)
         if (next == cursor) return
         if (held >= 0) moveHeld(next) else {
             cursor = next
@@ -416,10 +480,37 @@ class XmbReorderScreen(
         if (held < 0) return
         held = -1
         heldByKeys = false
-        val order = rows.map { it.id }
+        val order = rows.filter { !it.dimmed }.map { it.id }
         host.onReorderSound(XmbView.SOUND_BACK)
         host.onReorderHaptic()
         if (order != heldFrom) commit?.invoke(order)
+        host.onReorderInvalidate()
+    }
+
+    /** Whether the row can be carried: rows left out of the list cannot. */
+    private fun movable(index: Int): Boolean = index in rows.indices && !rows[index].dimmed
+
+    /** The last row a carried row may be put down on: the end of the rows that are in. */
+    private fun lastMovable(): Int = max(0, rows.indexOfLast { !it.dimmed })
+
+    /**
+     * Takes the row into the list or out of it, and reads the rows again. Every
+     * row keeps the place it was drawn at, so the one that changed sides is
+     * seen travelling to where it now belongs rather than jumping there.
+     */
+    private fun toggleRow(index: Int) {
+        val change = toggle ?: return
+        val item = rows.getOrNull(index) ?: return
+        val before = HashMap<String, Float>(rows.size)
+        for (i in rows.indices) before[rows[i].id] = slots.getOrElse(i) { i.toFloat() }
+        change(item.id)
+        val next = provider?.invoke() ?: return
+        rows.clear()
+        rows.addAll(next)
+        slots = FloatArray(next.size) { i -> before[next[i].id] ?: i.toFloat() }
+        cursor = max(0, next.indexOfFirst { it.id == item.id })
+        host.onReorderSound(if (item.dimmed) XmbView.SOUND_ENTER else XmbView.SOUND_BACK)
+        host.onReorderHaptic()
         host.onReorderInvalidate()
     }
 
@@ -449,6 +540,13 @@ class XmbReorderScreen(
                 slots[i] = settled
                 moving = true
             }
+        }
+        if (flingVelocity != 0f) {
+            val was = scroll
+            scroll = (scroll + flingVelocity * step).coerceIn(0f, scrollMax)
+            flingVelocity *= exp(-FLING_DECAY * step)
+            if (scroll == was || abs(flingVelocity) < minFling * 0.5f) flingVelocity = 0f
+            moving = true
         }
         // A row carried to either end of the frame scrolls the list under it.
         if (held >= 0 && !heldByKeys && scrollMax > 0f && rowHeight > 0f) {
@@ -562,9 +660,12 @@ class XmbReorderScreen(
         val item = rows[index]
         val arrival = ((openPos - 0.3f - min(index, 10) * 0.04f) / 0.45f).coerceIn(0f, 1f)
         if (arrival <= 0.004f) return
-        val eased = 1f - (1f - arrival) * (1f - arrival)
-        val shift = (1f - eased) * 16f * scale
+        val shown = 1f - (1f - arrival) * (1f - arrival)
+        val shift = (1f - shown) * 16f * scale
         val focused = index == cursor && (held < 0 || lifted)
+        // A row left out of the list is drawn faded, the band of the cursor
+        // aside, which is where the user is and not what the row is.
+        val eased = shown * (if (item.dimmed) DIMMED_ALPHA else 1f)
 
         if (lifted || focused) {
             band.set(
@@ -572,7 +673,7 @@ class XmbReorderScreen(
                 contentRight + 12f * scale, cy + rowHeight * 0.46f
             )
             bandPaint.color = if (lifted) accent else Color.WHITE
-            bandPaint.alpha = ((if (lifted) 70f else 22f) * eased).toInt().coerceIn(0, 255)
+            bandPaint.alpha = ((if (lifted) 70f else 22f) * shown).toInt().coerceIn(0, 255)
             if (lifted) {
                 bandPaint.setShadowLayer(14f * scale, 0f, 4f * scale, 0x88000000.toInt())
             } else {
@@ -608,6 +709,7 @@ class XmbReorderScreen(
         }
 
         // The grip: three short rules, the sign of a row that can be carried.
+        if (item.dimmed) return
         val gx = contentRight - gripWidth / 2f
         val gw = gripWidth * 0.42f
         gripPaint.strokeWidth = max(1.5f, 2.2f * scale)
@@ -652,7 +754,9 @@ class XmbReorderScreen(
         hintPaint.setShadowLayer(5f * scale, 0f, 2f * scale, 0x99000000.toInt())
         canvas.drawText(text, left + radius * 2f + gap, baseline, hintPaint)
 
-        val how = context.getString(R.string.reorder_hint)
+        val how = context.getString(
+            if (toggle != null) R.string.reorder_hint_toggle else R.string.reorder_hint
+        )
         hintPaint.alpha = (alpha * 150f).toInt().coerceIn(0, 255)
         canvas.drawText(
             ellipsise(hintPaint, how, left - contentLeft - 24f * scale), contentLeft, baseline, hintPaint
