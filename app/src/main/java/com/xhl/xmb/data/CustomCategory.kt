@@ -8,8 +8,8 @@ import org.json.JSONObject
  * A column the user built themselves: a name, an icon and the packages that
  * were assigned to it.
  *
- * Only used by the custom category mode, where the bar is made of Settings,
- * these columns and All applications.
+ * They make up the bar whenever the application list is shown in categories,
+ * see [Prefs.appListMode].
  */
 class CustomCategory(
     val id: String,
@@ -29,22 +29,14 @@ class CustomCategory(
         return CustomCategory(id, name, glyph, next)
     }
 
-    /** Moves the package [delta] places along the column. */
-    fun move(packageName: String, delta: Int): CustomCategory {
-        val from = packages.indexOf(packageName)
-        if (from < 0) return this
-        return moveTo(packageName, from + delta)
-    }
-
-    /** Moves the package to [index], clamped to the ends of the column. */
-    fun moveTo(packageName: String, index: Int): CustomCategory {
-        val next = ArrayList(packages)
-        val from = next.indexOf(packageName)
-        if (from < 0) return this
-        val to = index.coerceIn(0, next.size - 1)
-        if (to == from) return this
-        next.add(to, next.removeAt(from))
-        return CustomCategory(id, name, glyph, next)
+    /**
+     * The column in the order of [order], as dragged into place. Packages not
+     * named in [order] keep their relative order after the ones that are.
+     */
+    fun reordered(order: List<String>): CustomCategory {
+        val wanted = order.filter { packages.contains(it) }.distinct()
+        val rest = packages.filter { !wanted.contains(it) }
+        return CustomCategory(id, name, glyph, wanted + rest)
     }
 
     private fun toJson(): JSONObject {

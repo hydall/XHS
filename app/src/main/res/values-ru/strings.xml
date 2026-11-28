@@ -26,7 +26,6 @@
     <!-- theme settings -->
     <string name="th_control">Режим управления</string>
     <string name="th_categories">Категории</string>
-    <string name="th_category_type">Тип категорий</string>
     <string name="th_category_labels">Подписи категорий</string>
     <string name="th_index_bar">Алфавитный указатель</string>
     <string name="th_index_bar_unavailable">%1$s · недоступно в режиме свайпов</string>
@@ -132,14 +131,22 @@
     <string name="background_wave_on_wallpaper">Волна поверх обоев</string>
     <string name="background_wave_on_wallpaper_sub">Волна, между лентами которой видны обои</string>
     <string name="percent">%1$d%%</string>
-    <string name="category_standard">Стандартные</string>
-    <string name="category_standard_sub">Колонки PS3, заполняются автоматически</string>
     <string name="category_custom">Свои категории</string>
-    <string name="category_custom_sub">Настройки, ваши колонки и «Все приложения»</string>
     <string name="favorite_none">Без любимой</string>
     <string name="favorite_none_sub">Запуск на «Программах», кнопка «Домой» не двигает полосу</string>
 
     <!-- custom categories -->
+    <string name="th_app_list">Как показывать приложения</string>
+    <string name="app_list_all">Все приложения</string>
+    <string name="app_list_all_sub">Одна колонка со всеми приложениями</string>
+    <string name="app_list_categories">Категории</string>
+    <string name="app_list_categories_sub">Только колонки-категории</string>
+    <string name="app_list_categories_and_all">Категории + «Все приложения»</string>
+    <string name="app_list_categories_and_all_sub">Колонки-категории, затем «Все приложения»</string>
+    <string name="th_single_column">Свайп меняет только одну колонку</string>
+    <string name="cc_categories_order">Порядок категорий</string>
+    <string name="cc_drag_sub">Перетащите, чтобы расставить</string>
+    <string name="reorder_hint">Удерживайте строку или тяните за ≡</string>
     <string name="cc_new">Создать категорию</string>
     <string name="cc_new_sub">Своя колонка на полосе</string>
     <string name="cc_my_categories_sub">Новая категория и все ваши колонки</string>
@@ -147,14 +154,6 @@
     <string name="cc_untitled">Категория</string>
     <string name="cc_apps">Приложения</string>
     <string name="cc_order">Порядок приложений</string>
-    <string name="cc_order_sub">Расставить пункты колонки вручную</string>
-    <string name="cc_position">%1$d из %2$d</string>
-    <string name="cc_move_left">Переместить влево</string>
-    <string name="cc_move_right">Переместить вправо</string>
-    <string name="cc_move_up">Переместить вверх</string>
-    <string name="cc_move_down">Переместить вниз</string>
-    <string name="cc_move_first">В начало</string>
-    <string name="cc_move_last">В конец</string>
     <string name="cc_rename">Переименовать</string>
     <string name="cc_icon">Значок</string>
     <string name="cc_delete">Удалить категорию</string>

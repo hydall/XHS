@@ -418,6 +418,7 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         // And the same for the information page, which also hands back the blur
         // it was holding the window at.
         xmb.closeInfo(false)
+        xmb.closeReorder(false)
     }
 
     override fun onResume() {
@@ -884,6 +885,8 @@ class LauncherActivity : Activity(), XmbView.Callbacks, MenuBuilder.Host {
         xmb.showClock = prefs.clockMode != Prefs.CLOCK_OFF
         xmb.clockStyle = prefs.clockMode
         xmb.tapMode = prefs.controlMode == Prefs.CONTROL_TAP
+        xmb.singleColumnSwipe =
+            prefs.controlMode == Prefs.CONTROL_SWIPE && prefs.singleColumnSwipe
         xmb.allCategoryLabels = prefs.categoryLabels == Prefs.LABELS_ALL
         xmb.indexBar = prefs.indexBar
         xmb.setLayoutPreferences(

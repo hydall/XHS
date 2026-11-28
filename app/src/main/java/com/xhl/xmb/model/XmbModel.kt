@@ -50,6 +50,17 @@ sealed class XmbAction {
         val apply: (Int) -> Unit
     ) : XmbAction()
 
+    /**
+     * A list put in order by dragging: the whole screen given over to the rows
+     * of [provider], each picked up and dropped where it belongs, see
+     * [com.xhl.xmb.ui.XmbReorderScreen]. [commit] is handed the ids of the rows
+     * in their new order every time one is dropped somewhere else.
+     */
+    class Reorder(
+        val provider: () -> List<XmbItem>,
+        val commit: (List<String>) -> Unit
+    ) : XmbAction()
+
     /** Closes the current sub column. */
     object Back : XmbAction()
 
@@ -89,7 +100,13 @@ class XmbItem(
     val bannerLoader: (() -> Drawable?)? = null,
     val action: XmbAction = XmbAction.None,
     /** Long press payload (used for app info / uninstall). */
-    val packageName: String? = null
+    val packageName: String? = null,
+    /**
+     * Drawn faded: a row that is there to be picked but is not part of what
+     * the list is about, like an application outside the category whose
+     * applications are being chosen.
+     */
+    val dimmed: Boolean = false
 )
 
 /**
@@ -112,5 +129,11 @@ class XmbCategory(
      * itself: the keyboard comes up with the bar and goes away as it leaves,
      * which is the only thing that tells this column from the rest.
      */
-    val search: Boolean = false
+    val search: Boolean = false,
+    /**
+     * The column the search is reached through while the bar has no search
+     * column of its own: touching its icon while it is the current one, or
+     * moving on past it — it is always the last one on the bar.
+     */
+    val opensSearch: Boolean = false
 )

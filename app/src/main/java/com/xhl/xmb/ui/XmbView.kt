@@ -159,6 +159,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
          */
         private const val ITEM_GLYPH_SCALE = 1.06f
 
+        /** How far past the last column the bar is pulled before the search opens. */
+        private const val SEARCH_PULL = 0.45f
+
+        /** How much of a dimmed row is left, see [XmbItem.dimmed]. */
+        private const val DIMMED_ALPHA = 0.32f
+
         /** The clock styles, the same numbers the setting is stored as. */
         const val CLOCK_ORIGINAL = 1
         const val CLOCK_MODERN = 2
@@ -279,6 +285,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             itemTargets.clear()
             invalidate()
         }
+
+    /**
+     * A sideways swipe moves the bar one column at most, however far the finger
+     * travels: the bar still follows the finger, but only as far as the next
+     * column either way, and a swipe inside a sub column is one step in or out.
+     */
+    var singleColumnSwipe: Boolean = false
+
+    /** The sideways swipe under way has already made its one step. */
+    private var gestureStepped = false
 
     /** True writes a label under every category, false only under the current one. */
     var allCategoryLabels: Boolean = false
@@ -437,6 +453,27 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
     })
 
+    /**
+     * The page a list is put in order on by dragging, drawn instead of the cross
+     * the way the information page is.
+     */
+    private val reorder = XmbReorderScreen(context, uiTypeface, object : XmbReorderScreen.Host {
+        override fun onReorderSound(kind: Int) {
+            callbacks?.onSound(kind)
+        }
+
+        override fun onReorderHaptic() = haptic()
+
+        override fun onReorderInvalidate() = invalidate()
+
+        override fun onReorderBlur(amount: Float): Boolean =
+            callbacks?.onBackdropBlur(amount) ?: false
+
+        override fun onReorderDrawIcon(
+            canvas: Canvas, item: XmbItem, cx: Float, cy: Float, size: Float, alpha: Float
+        ) = drawItemIcon(canvas, item, cx, cy, size, alpha)
+    })
+
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val swatchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -586,6 +623,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             accX = 0f
             accY = 0f
             dragging = false
+            gestureStepped = false
             return true
         }
 
@@ -674,6 +712,15 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             // Stopping a list that is still coasting is all that touch was for.
             // Opening whatever it happened to stop on is never what was meant.
             if (caughtGlide) return true
+            // With swipes the bar is not aimed at, but its own current icon
+            // still answers where it leads somewhere: All applications, while
+            // the bar has no search column, opens the search.
+            if (!tapMode && onCurrentCategoryIcon(e.x, e.y) &&
+                categories.getOrNull(catIndex)?.opensSearch == true
+            ) {
+                openSearch()
+                return true
+            }
             if (tapMode) tapAt(e.x, e.y) else activateSelected()
             return true
         }
@@ -800,6 +847,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         glowPaint.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
         panel.setAccent(color)
         info.setAccent(color)
+        reorder.setAccent(color)
         invalidate()
     }
 
@@ -871,6 +919,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         panel.setGlyphCache(glyphCache)
         info.setMetrics(width, height, scale, textScale, insetTop, insetRight, insetBottom)
         info.setGlyphCache(glyphCache)
+        reorder.setMetrics(width, height, scale, textScale, insetTop, insetRight, insetBottom)
+        reorder.setGlyphCache(glyphCache)
     }
 
     // ---------------------------------------------------------------- panel
@@ -908,6 +958,32 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
      */
     fun closeInfo(playSound: Boolean = true): Boolean =
         info.close(playSound, immediate = !playSound)
+
+    /** Takes the reorder page away, used when the launcher is left. */
+    fun closeReorder(playSound: Boolean = true): Boolean =
+        reorder.close(playSound, immediate = !playSound)
+
+    /**
+     * Gives the whole screen over to [items] to be put in order by dragging;
+     * [commit] is handed the new order of their ids after every drop that
+     * changed it, and the menu behind is read again so it shows that order.
+     */
+    private fun openReorder(
+        title: String,
+        glyph: String?,
+        items: List<XmbItem>,
+        commit: (List<String>) -> Unit
+    ) {
+        if (items.size < 2) return
+        stopGlide()
+        stopEditingSlider()
+        panel.close(playSound = false)
+        reorder.open(title, glyph, items) { ids ->
+            commit(ids)
+            rebuild()
+        }
+        invalidate()
+    }
 
     /**
      * Gives the whole screen over to [rows] under [title]. What is behind it —
@@ -1010,6 +1086,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         stopGlide()
         // The page is over everything, so it is the first thing Home takes away.
         if (info.close()) return true
+        if (reorder.close()) return true
         // The panel is the innermost thing left, so it is the next to go.
         if (panel.close()) return true
         val hadSlider = editingSlider != null
@@ -1028,6 +1105,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** True while the keyboard belongs to the search, whichever shape it has. */
     val isSearchOpen: Boolean
         get() = searchOpen || columnSearch
+
+    /** Whether a touch landed on the icon of the current column, with nothing open below it. */
+    private fun onCurrentCategoryIcon(x: Float, y: Float): Boolean {
+        if (targetDepth != 0 || searchOpen || catIndex !in categories.indices) return false
+        val cx = columnX(catIndex - catPos) + itemOffsetX
+        return abs(x - cx) < catSpacing / 2f && abs(y - barY) < catIconSel * 0.8f
+    }
 
     /** Where the search sits on the bar, or -1 while the bar has no such column. */
     private fun searchCategoryIndex(): Int = categories.indexOfFirst { it.search }
@@ -1260,6 +1344,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // The information page is a place of its own, and back is the way out
         // of it — before anything behind it is asked whether it has one.
         if (info.close()) return true
+        if (reorder.close()) return true
         if (panel.close()) return true
         if (editingSlider != null) {
             stopEditingSlider()
@@ -1288,6 +1373,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // The page has the keys before anything else: nothing behind it is on
         // screen at all while it is up.
         if (info.isOpen) return info.handleKey(keyCode)
+        if (reorder.isOpen) return reorder.handleKey(keyCode)
         // Whatever is behind the panel stays where it is while the panel is up.
         if (panel.isOpen) return panel.handleKey(keyCode)
         // A key is a deliberate move and takes the column off whatever coast it
@@ -1473,6 +1559,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
 
         if (info.animate(step)) animating = true
+        if (reorder.animate(step)) animating = true
 
         marqueeRunning = false
         selectionGlowRunning = false
@@ -1486,7 +1573,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // a little as the page arrives, and once the page is all the way in it is
         // not drawn at all. The targets are collected while drawing, so a cross
         // that is not drawn has none — nothing behind the page can be touched.
-        val covered = info.coverage
+        val covered = max(info.coverage, reorder.coverage)
         val crossFade = 1f - covered
         val drawsCross = crossFade > 0.004f
         val crossLayer = if (drawsCross && covered > 0.004f) {
@@ -1600,6 +1687,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // The page is over everything, the panel included: while it is up it is
         // the only thing on screen at all.
         info.draw(canvas)
+        reorder.draw(canvas)
 
         if (animating || marqueeRunning || selectionGlowRunning || searchCaretRunning ||
             indexFadeRunning
@@ -1866,6 +1954,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             if (rowAlpha <= 0.004f) continue
 
             val item = items[i]
+            // A row that is listed but not part of what the list is about is
+            // faded, icon and name both, without leaving the list.
+            val dim = if (item.dimmed) DIMMED_ALPHA else 1f
 
             // The column in front reaches to the edge of the screen, minus
             // whatever the display keeps for itself there, so a folded name is
@@ -1877,13 +1968,13 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             if (!tapMode && sel > 0.02f) {
                 drawGlow(canvas, itemX, y, itemIconSel * 2.6f, rowAlpha * sel * 0.5f)
             }
-            drawItemIcon(canvas, item, itemX, y, iconSize, rowAlpha * (0.75f + 0.25f * emphasis))
+            drawItemIcon(canvas, item, itemX, y, iconSize, rowAlpha * dim * (0.75f + 0.25f * emphasis))
 
             val labelX = itemX + textLeft
             if (labelX < rowClipRight && textAlpha * textFade > 0.004f) {
                 drawItemText(
                     canvas, item, labelX, y, rowClipRight, sel, emphasis,
-                    textAlpha * textFade, active, wideText
+                    textAlpha * textFade * dim, active, wideText
                 )
             }
 
@@ -2747,6 +2838,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             info.handleTouch(event)
             return true
         }
+        if (reorder.blocksInput) {
+            reorder.handleTouch(event)
+            return true
+        }
         // An open panel is the whole screen as far as touch goes, its way out
         // included: the tap that dismisses it is spent on the dismissing.
         if (panel.blocksInput) {
@@ -2832,7 +2927,27 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /** The category bar under the finger, one row of icons pulled sideways. */
     private fun dragBar() {
         if (categories.isEmpty() || catSpacing <= 0f) return
-        catPos = (dragAnchor + accX / catSpacing).coerceIn(0f, categories.size - 1f)
+        val last = categories.size - 1
+        val raw = dragAnchor + accX / catSpacing
+        // Pulled on past the last column, which then is All applications, the
+        // bar hands over to the search the way it used to reach the search
+        // column standing one step further along.
+        if (raw > last + SEARCH_PULL && catIndex == last &&
+            categories[last].opensSearch && (!singleColumnSwipe || dragFrom == last)
+        ) {
+            dragging = false
+            accX = 0f
+            gestureStepped = true
+            openSearch()
+            return
+        }
+        var low = 0f
+        var high = last.toFloat()
+        if (singleColumnSwipe) {
+            low = max(low, dragFrom - 1f)
+            high = min(high, dragFrom + 1f)
+        }
+        catPos = raw.coerceIn(low, high)
         val next = catPos.roundToInt().coerceIn(0, categories.size - 1)
         if (next != catIndex) {
             catIndex = next
@@ -2876,15 +2991,22 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         // is left of a long swipe must not carry the bar on past the column the
         // search was opened on or came back to.
         val wasOpen = searchOpen
+        // One step a gesture, when a swipe may only ever cross one column.
+        if (singleColumnSwipe && gestureStepped) {
+            accX = 0f
+            return
+        }
         while (accX >= step) {
             accX -= step
             moveHorizontal(1)
-            if (searchOpen != wasOpen) { accX = 0f; return }
+            gestureStepped = true
+            if (searchOpen != wasOpen || singleColumnSwipe) { accX = 0f; return }
         }
         while (accX <= -step) {
             accX += step
             moveHorizontal(-1)
-            if (searchOpen != wasOpen) { accX = 0f; return }
+            gestureStepped = true
+            if (searchOpen != wasOpen || singleColumnSwipe) { accX = 0f; return }
         }
     }
 
@@ -3062,7 +3184,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
                 val item = activeItems().getOrNull(activeIndex()) ?: return
                 // Both of these open something to the right of where they
                 // stand, so both answer to being pushed that way.
-                if (item.action is XmbAction.Submenu || item.action is XmbAction.Options) {
+                if (item.action is XmbAction.Submenu || item.action is XmbAction.Options ||
+                    item.action is XmbAction.Reorder
+                ) {
                     activate(item, selectedIconRect())
                 }
             }
@@ -3070,7 +3194,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
         if (categories.isEmpty()) return
         val next = (catIndex + delta).coerceIn(0, categories.size - 1)
-        if (next == catIndex) return
+        if (next == catIndex) {
+            // One step past the last column: All applications leads on into
+            // the search when the bar has no column for it.
+            if (delta > 0 && categories[catIndex].opensSearch) openSearch()
+            return
+        }
         val from = catIndex
         catIndex = next
         callbacks?.onSound(SOUND_MOVE)
@@ -3163,7 +3292,12 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private fun tapCategory(index: Int) {
         if (index !in categories.indices) return
         val collapsing = targetDepth != 0
-        if (!collapsing && index == catIndex) return
+        if (!collapsing && index == catIndex) {
+            // Touching All applications once it is open is reaching for the
+            // search, while the bar has no search column of its own.
+            if (categories[index].opensSearch) openSearch()
+            return
+        }
         stopEditingSlider()
         // Reaching for the bar means leaving any open sub column behind.
         if (collapsing) targetDepth = 0
@@ -3223,6 +3357,10 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
 
             is XmbAction.Options -> {
                 openPanel(item.label, action.provider())
+            }
+
+            is XmbAction.Reorder -> {
+                openReorder(item.label, item.glyph, action.provider(), action.commit)
             }
 
             is XmbAction.Info -> {

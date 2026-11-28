@@ -158,12 +158,51 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(K_INDEX_BAR, false)
         set(v) = sp.edit().putBoolean(K_INDEX_BAR, v).apply()
 
-    /** 0 = the PS3 columns, 1 = Settings, the user's own columns and All applications. */
-    var categoryMode: Int
-        get() = sp.getInt(K_CATEGORY_MODE, CATEGORY_STANDARD)
-            .coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)
-        set(v) = sp.edit()
-            .putInt(K_CATEGORY_MODE, v.coerceIn(CATEGORY_STANDARD, CATEGORY_CUSTOM)).apply()
+    /**
+     * How the applications are laid out on the bar: [APP_LIST_ALL] is a single
+     * All applications column, [APP_LIST_CATEGORIES] the user's category
+     * columns alone, [APP_LIST_CATEGORIES_AND_ALL] those columns with All
+     * applications after them. Settings always comes first.
+     *
+     * It replaces the old category type. A launcher updated from it is read
+     * back out of that: the custom bar keeps its columns, the PS3 bar has its
+     * automatic columns turned into categories of the user's own, see
+     * [categoriesSeeded] and MenuBuilder.
+     */
+    var appListMode: Int
+        get() {
+            if (sp.contains(K_APP_LIST_MODE)) {
+                return sp.getInt(K_APP_LIST_MODE, APP_LIST_CATEGORIES_AND_ALL)
+                    .coerceIn(APP_LIST_ALL, APP_LIST_CATEGORIES_AND_ALL)
+            }
+            val editor = sp.edit().putInt(K_APP_LIST_MODE, APP_LIST_CATEGORIES_AND_ALL)
+            // A bar of the user's own columns already has what it is made of:
+            // nothing is to be filled in for it, even while it is empty.
+            if (sp.getInt(K_CATEGORY_MODE, CATEGORY_STANDARD) == CATEGORY_CUSTOM) {
+                editor.putBoolean(K_CATEGORIES_SEEDED, true)
+            }
+            editor.apply()
+            return APP_LIST_CATEGORIES_AND_ALL
+        }
+        set(v) = sp.edit().putInt(
+            K_APP_LIST_MODE, v.coerceIn(APP_LIST_ALL, APP_LIST_CATEGORIES_AND_ALL)
+        ).apply()
+
+    /**
+     * Whether the automatic columns have been turned into categories of the
+     * user's own yet. Done once, the first time the applications are known.
+     */
+    var categoriesSeeded: Boolean
+        get() = sp.getBoolean(K_CATEGORIES_SEEDED, false)
+        set(v) = sp.edit().putBoolean(K_CATEGORIES_SEEDED, v).apply()
+
+    /**
+     * Swipe control: a sideways swipe moves the bar one column at most, however
+     * far the finger travelled.
+     */
+    var singleColumnSwipe: Boolean
+        get() = sp.getBoolean(K_SINGLE_COLUMN_SWIPE, false)
+        set(v) = sp.edit().putBoolean(K_SINGLE_COLUMN_SWIPE, v).apply()
 
     /**
      * The column the launcher opens on: when it starts with the phone, and when
@@ -177,9 +216,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString(K_FAVORITE_CATEGORY, v).apply()
 
     /**
-     * The search column, always the last one on the bar. The search is also
-     * reached by going back from the bar, so it can be switched off here without
-     * putting it out of reach.
+     * The search column, always the last one on the bar. Only offered while the
+     * bar is made of categories alone: with All applications on the bar the
+     * search is reached through that column instead. It is also reached by
+     * going back from the bar, so it can be switched off without putting it out
+     * of reach.
      */
     var searchCategory: Boolean
         get() = sp.getBoolean(K_SEARCH_CATEGORY, true)
@@ -214,36 +255,29 @@ class Prefs(context: Context) {
     fun toggleCustomCategoryApp(id: String, packageName: String) =
         updateCustomCategory(id) { it.toggle(packageName) }
 
-    /** Moves the column [delta] places along the bar. */
-    fun moveCustomCategory(id: String, delta: Int) {
-        val list = ArrayList(customCategories)
-        val from = list.indexOfFirst { it.id == id }
-        if (from < 0) return
-        moveCustomCategoryTo(list, from, from + delta)
+    /**
+     * Puts the columns in the order of [ids], as dragged into place. A column
+     * missing from [ids] keeps its place at the end, so nothing is ever lost to
+     * a list that was read before it was created.
+     */
+    fun reorderCustomCategories(ids: List<String>) {
+        val current = customCategories
+        val byId = current.associateBy { it.id }
+        val ordered = ids.mapNotNull { byId[it] }.distinctBy { it.id }
+        val rest = current.filter { c -> ordered.none { it.id == c.id } }
+        customCategories = ordered + rest
     }
 
-    /** Moves the column to one end of the bar. */
-    fun moveCustomCategoryToEdge(id: String, toStart: Boolean) {
-        val list = ArrayList(customCategories)
-        val from = list.indexOfFirst { it.id == id }
-        if (from < 0) return
-        moveCustomCategoryTo(list, from, if (toStart) 0 else list.size - 1)
+    /** Puts the applications of one column in the order of [packages]. */
+    fun reorderCustomCategoryApps(id: String, packages: List<String>) =
+        updateCustomCategory(id) { it.reordered(packages) }
+
+    /** Adds a whole column at once, applications and all. */
+    fun addCustomCategory(name: String, glyph: String, packages: List<String>) {
+        val stamp = System.currentTimeMillis().toString(36)
+        val id = "c" + stamp + customCategories.size
+        customCategories = customCategories + CustomCategory(id, name, glyph, packages)
     }
-
-    private fun moveCustomCategoryTo(list: ArrayList<CustomCategory>, from: Int, index: Int) {
-        val to = index.coerceIn(0, list.size - 1)
-        if (to == from) return
-        list.add(to, list.removeAt(from))
-        customCategories = list
-    }
-
-    fun moveCustomCategoryApp(id: String, packageName: String, delta: Int) =
-        updateCustomCategory(id) { it.move(packageName, delta) }
-
-    fun moveCustomCategoryAppToEdge(id: String, packageName: String, toStart: Boolean) =
-        updateCustomCategory(id) {
-            it.moveTo(packageName, if (toStart) 0 else it.packages.size - 1)
-        }
 
     /** 0 = wide, 1 = round, 2 = square, 3 = rounded, 4 = glass. */
     var appIconMode: Int
@@ -318,7 +352,11 @@ class Prefs(context: Context) {
         const val K_TEXT_SIZE = "text_size"
         const val K_ICON_SIZE = "icon_size"
         const val K_CONTROL_MODE = "control_mode"
+        /** The old category type, only read to migrate it to [K_APP_LIST_MODE]. */
         const val K_CATEGORY_MODE = "category_mode"
+        const val K_APP_LIST_MODE = "app_list_mode"
+        const val K_CATEGORIES_SEEDED = "categories_seeded"
+        const val K_SINGLE_COLUMN_SWIPE = "single_column_swipe"
         const val K_CATEGORY_LABELS = "category_labels"
         const val K_INDEX_BAR = "index_bar"
         const val K_CUSTOM_CATEGORIES = "custom_categories"
@@ -353,10 +391,21 @@ class Prefs(context: Context) {
         const val CONTROL_SWIPE = 0
         const val CONTROL_TAP = 1
 
+        /** The old category type: the PS3 columns, or the user's own. */
         const val CATEGORY_STANDARD = 0
         const val CATEGORY_CUSTOM = 1
 
-        /** Both flavours of the bar have this column, so it is a favourite that always exists. */
+        const val APP_LIST_ALL = 0
+        const val APP_LIST_CATEGORIES = 1
+        const val APP_LIST_CATEGORIES_AND_ALL = 2
+
+        /** Whether the bar has an All applications column in this mode. */
+        fun hasAllApps(mode: Int): Boolean = mode != APP_LIST_CATEGORIES
+
+        /** Whether the bar has the user's category columns in this mode. */
+        fun hasCategories(mode: Int): Boolean = mode != APP_LIST_ALL
+
+        /** The default favourite: All applications, wherever the bar has it. */
         const val DEFAULT_FAVORITE = "apps"
 
         const val LABELS_CURRENT = 0

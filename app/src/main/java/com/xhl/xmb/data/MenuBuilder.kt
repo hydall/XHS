@@ -19,9 +19,9 @@ import java.util.Locale
  * Builds the XMB tree: the columns of the horizontal bar in the order the PS3
  * uses, plus the Settings sub menus.
  *
- * The bar comes in two flavours, see [Prefs.categoryMode]: the automatic PS3
- * columns, or Settings plus whatever columns the user built themselves plus
- * All applications.
+ * The bar is Settings followed by the applications, laid out the way
+ * [Prefs.appListMode] says: one All applications column, the user's category
+ * columns, or those columns with All applications after them.
  */
 class MenuBuilder(
     private val context: Context,
@@ -71,23 +71,60 @@ class MenuBuilder(
 
     fun build(installed: List<AppRepository.Entry>): List<XmbCategory> {
         apps = installed
-        return barCategories().map {
-            XmbCategory(it.id, it.label, it.glyph, itemsFor(it), it.id == SEARCH_CATEGORY)
+        seedCategories()
+        val columns = barCategories()
+        // Without a search column of its own the bar reaches the search through
+        // All applications, which is always its last column.
+        val searchColumn = columns.any { it.id == SEARCH_CATEGORY }
+        return columns.map {
+            XmbCategory(
+                it.id, it.label, it.glyph, itemsFor(it),
+                search = it.id == SEARCH_CATEGORY,
+                opensSearch = !searchColumn && it.id == ALL_APPS
+            )
         }
     }
 
     /**
-     * The bar itself: the PS3 columns or Settings plus the user's own, and the
-     * search always at the very end of either.
+     * The first time the applications are known, the automatic columns of the
+     * console — Photo, Music, Video, Game, Network, Friends — are turned into
+     * categories of the user's own, filled with what Android says belongs in
+     * them. From then on they are ordinary categories, edited like any other.
+     * A user who already built columns of their own is left with exactly those.
+     */
+    private fun seedCategories() {
+        if (prefs.categoriesSeeded || apps.isEmpty()) return
+        prefs.categoriesSeeded = true
+        if (prefs.customCategories.isNotEmpty()) return
+        val groups = listOf(
+            Triple(AppRepository.Group.PHOTO, R.string.cat_photo, Glyphs.PHOTO),
+            Triple(AppRepository.Group.MUSIC, R.string.cat_music, Glyphs.MUSIC),
+            Triple(AppRepository.Group.VIDEO, R.string.cat_video, Glyphs.VIDEO),
+            Triple(AppRepository.Group.GAME, R.string.cat_game, Glyphs.GAME),
+            Triple(AppRepository.Group.NETWORK, R.string.cat_network, Glyphs.NETWORK),
+            Triple(AppRepository.Group.FRIENDS, R.string.cat_friends, Glyphs.FRIENDS)
+        )
+        for ((group, name, glyph) in groups) {
+            val packages = apps.filter { it.group == group }.map { it.packageName }.distinct()
+            if (packages.isEmpty()) continue
+            prefs.addCustomCategory(s(name), glyph, packages)
+        }
+    }
+
+    /**
+     * The bar itself: Settings, then the applications the way the list is set
+     * to be shown. All applications is always the last column there is; the
+     * search column only stands on a bar of categories alone, past the end of
+     * them — elsewhere the search is reached through All applications.
      *
      * This is the one place the bar is described, so the favourite column can be
      * picked from the same list the bar is built from.
      */
     fun barCategories(): List<BarCategory> {
+        val mode = prefs.appListMode
         val columns = ArrayList<BarCategory>()
-        if (prefs.categoryMode == Prefs.CATEGORY_CUSTOM) {
-            columns.add(BarCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS))
-            columns.add(BarCategory("apps", s(R.string.cat_all_apps), Glyphs.APPS))
+        columns.add(BarCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS))
+        if (Prefs.hasCategories(mode)) {
             for (category in prefs.customCategories) {
                 columns.add(
                     BarCategory(
@@ -98,19 +135,10 @@ class MenuBuilder(
                     )
                 )
             }
-        } else {
-            columns.add(BarCategory("settings", s(R.string.cat_settings), Glyphs.SETTINGS))
-            columns.add(BarCategory("photo", s(R.string.cat_photo), Glyphs.PHOTO))
-            columns.add(BarCategory("music", s(R.string.cat_music), Glyphs.MUSIC))
-            columns.add(BarCategory("video", s(R.string.cat_video), Glyphs.VIDEO))
-            columns.add(BarCategory("game", s(R.string.cat_game), Glyphs.GAME))
-            columns.add(BarCategory("apps", s(R.string.cat_apps), Glyphs.APPS))
-            columns.add(BarCategory("network", s(R.string.cat_network), Glyphs.NETWORK))
-            columns.add(BarCategory("friends", s(R.string.cat_friends), Glyphs.FRIENDS))
         }
-        // Last on the bar whatever the bar is made of, so it is always found in
-        // the same place: one step past the end of everything else.
-        if (prefs.searchCategory) {
+        if (Prefs.hasAllApps(mode)) {
+            columns.add(BarCategory(ALL_APPS, s(R.string.cat_all_apps), Glyphs.APPS))
+        } else if (prefs.searchCategory) {
             columns.add(BarCategory(SEARCH_CATEGORY, s(R.string.search_title), Glyphs.SEARCH))
         }
         return columns
@@ -118,13 +146,7 @@ class MenuBuilder(
 
     private fun itemsFor(category: BarCategory): List<XmbItem> = when (category.id) {
         "settings" -> settingsItems()
-        "apps" -> allApps()
-        "photo" -> group(AppRepository.Group.PHOTO)
-        "music" -> group(AppRepository.Group.MUSIC)
-        "video" -> group(AppRepository.Group.VIDEO)
-        "game" -> group(AppRepository.Group.GAME)
-        "network" -> group(AppRepository.Group.NETWORK)
-        "friends" -> group(AppRepository.Group.FRIENDS)
+        ALL_APPS -> allApps()
         // The search column is a column like any other: its rows are what the
         // query found, and an empty query is everything installed, so the bar
         // reaching it already has the whole list under the magnifier. What is
@@ -134,11 +156,6 @@ class MenuBuilder(
     }
 
     // -------------------------------------------------------------- columns
-
-    private fun group(g: AppRepository.Group): List<XmbItem> {
-        val items = apps.filter { it.group == g }.map { appItem(it) }
-        return items.ifEmpty { listOf(emptyItem()) }
-    }
 
     private fun allApps(): List<XmbItem> {
         val items = apps.map { appItem(it) }
@@ -270,7 +287,7 @@ class MenuBuilder(
         XmbItem(
             id = "th_categories",
             label = s(R.string.th_categories),
-            sub = s(categoryModeName(prefs.categoryMode)),
+            sub = s(appListModeName(prefs.appListMode)),
             glyph = Glyphs.SETTINGS_COLUMNS,
             action = XmbAction.Submenu { categoryItems() }
         ),
@@ -722,10 +739,25 @@ class MenuBuilder(
         return context.getString(R.string.th_wallpaper_blur_unavailable, value)
     }
 
-    private fun controlItems(): List<XmbItem> = listOf(
-        controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
-        controlItem(Prefs.CONTROL_TAP, R.string.control_tap, R.string.control_tap_sub, Glyphs.TOUCH)
-    )
+    /**
+     * The two ways of driving the cross, and under the swipes what belongs to
+     * them alone: whether a sideways swipe may cross more than one column.
+     */
+    private fun controlItems(): List<XmbItem> {
+        val items = arrayListOf(
+            controlItem(Prefs.CONTROL_SWIPE, R.string.control_swipe, R.string.control_swipe_sub, Glyphs.SWIPE),
+            controlItem(Prefs.CONTROL_TAP, R.string.control_tap, R.string.control_tap_sub, Glyphs.TOUCH)
+        )
+        if (prefs.controlMode == Prefs.CONTROL_SWIPE) {
+            items.add(
+                toggle(
+                    "th_single_column", R.string.th_single_column, Glyphs.WRENCH,
+                    prefs.singleColumnSwipe
+                ) { prefs.singleColumnSwipe = it }
+            )
+        }
+        return items
+    }
 
     private fun controlItem(mode: Int, labelRes: Int, subRes: Int, glyph: String): XmbItem = XmbItem(
         id = "control_$mode",
@@ -765,26 +797,31 @@ class MenuBuilder(
 
     // ------------------------------------------------------ custom categories
 
-    /** Picks the flavour of the bar, and edits the columns of the custom one. */
+    /** How the applications are shown, and the categories they are shown in. */
     private fun categoryItems(): List<XmbItem> {
+        val mode = prefs.appListMode
         val items = ArrayList<XmbItem>()
         items.add(
             XmbItem(
-                id = "th_category_type",
-                label = s(R.string.th_category_type),
-                sub = s(categoryModeName(prefs.categoryMode)),
+                id = "th_app_list",
+                label = s(R.string.th_app_list),
+                sub = s(appListModeName(mode)),
                 glyph = Glyphs.WRENCH,
-                action = XmbAction.Submenu { categoryTypeItems() }
+                action = XmbAction.Submenu { appListModeItems() }
             )
         )
         items.add(favoriteCategoryItem())
-        items.add(
-            toggle(
-                "th_search_category", R.string.th_search_category, Glyphs.WRENCH,
-                prefs.searchCategory, applied = { host.onCustomCategoriesChanged() }
-            ) { prefs.searchCategory = it }
-        )
-        if (prefs.categoryMode == Prefs.CATEGORY_CUSTOM) {
+        // The search has a column of its own only where the bar has no All
+        // applications to reach it through.
+        if (mode == Prefs.APP_LIST_CATEGORIES) {
+            items.add(
+                toggle(
+                    "th_search_category", R.string.th_search_category, Glyphs.WRENCH,
+                    prefs.searchCategory, applied = { host.onCustomCategoriesChanged() }
+                ) { prefs.searchCategory = it }
+            )
+        }
+        if (Prefs.hasCategories(mode)) {
             items.add(
                 XmbItem(
                     id = "cc_my_categories",
@@ -798,17 +835,23 @@ class MenuBuilder(
         return items
     }
 
-    /** The two ways the category bar can be. */
-    private fun categoryTypeItems(): List<XmbItem> = listOf(
-        categoryModeItem(
-            Prefs.CATEGORY_STANDARD, R.string.category_standard, R.string.category_standard_sub
+    /** The three ways the application list can be shown. */
+    private fun appListModeItems(): List<XmbItem> = listOf(
+        appListModeItem(Prefs.APP_LIST_ALL, R.string.app_list_all, R.string.app_list_all_sub),
+        appListModeItem(
+            Prefs.APP_LIST_CATEGORIES, R.string.app_list_categories, R.string.app_list_categories_sub
         ),
-        categoryModeItem(
-            Prefs.CATEGORY_CUSTOM, R.string.category_custom, R.string.category_custom_sub
+        appListModeItem(
+            Prefs.APP_LIST_CATEGORIES_AND_ALL, R.string.app_list_categories_and_all,
+            R.string.app_list_categories_and_all_sub
         )
     )
 
-    /** The plus button and every column in the custom bar, inside a submenu. */
+    /**
+     * The plus button, the order of the columns, and every column in the bar.
+     * The order is a list of its own, put in order by dragging, rather than
+     * buttons on every column moving it one step at a time.
+     */
     private fun myCategoriesItems(): List<XmbItem> {
         val items = ArrayList<XmbItem>()
         items.add(
@@ -820,7 +863,33 @@ class MenuBuilder(
                 action = XmbAction.Command { host.createCustomCategory() }
             )
         )
-        for (category in prefs.customCategories) {
+        val categories = prefs.customCategories
+        if (categories.size > 1) {
+            items.add(
+                XmbItem(
+                    id = "cc_categories_order",
+                    label = s(R.string.cc_categories_order),
+                    sub = s(R.string.cc_drag_sub),
+                    glyph = Glyphs.UP,
+                    action = XmbAction.Reorder(
+                        provider = {
+                            prefs.customCategories.map { category ->
+                                XmbItem(
+                                    id = category.id,
+                                    label = category.name.ifBlank { s(R.string.cc_untitled) },
+                                    sub = context.getString(R.string.apps_count, category.packages.size),
+                                    glyph = category.glyph
+                                )
+                            }
+                        },
+                        commit = { ids ->
+                            prefs.reorderCustomCategories(ids)
+                        }
+                    )
+                )
+            )
+        }
+        for (category in categories) {
             items.add(
                 XmbItem(
                     id = "cc_" + category.id,
@@ -880,15 +949,15 @@ class MenuBuilder(
         )
     }
 
-    private fun categoryModeItem(mode: Int, labelRes: Int, subRes: Int): XmbItem =
+    private fun appListModeItem(mode: Int, labelRes: Int, subRes: Int): XmbItem =
         XmbItem(
-            id = "category_mode_$mode",
+            id = "app_list_$mode",
             label = s(labelRes),
-            sub = if (prefs.categoryMode == mode) s(R.string.value_selected) else s(subRes),
-            current = prefs.categoryMode == mode,
+            sub = if (prefs.appListMode == mode) s(R.string.value_selected) else s(subRes),
+            current = prefs.appListMode == mode,
             glyph = Glyphs.WRENCH,
             action = XmbAction.Command {
-                prefs.categoryMode = mode
+                prefs.appListMode = mode
                 host.onCustomCategoriesChanged()
             }
         )
@@ -896,52 +965,55 @@ class MenuBuilder(
     /**
      * Everything that can be done to one column. The column is looked up again
      * on every rebuild so renaming it, or deleting it, is reflected at once.
+     * Where it stands on the bar is set in the order of the categories, one
+     * level up, by dragging.
      */
     private fun customCategoryItems(id: String): List<XmbItem> {
-        val categories = prefs.customCategories
-        val category = categories.firstOrNull { it.id == id } ?: return emptyList()
-        // Where the column stands among the custom ones, counted for the user.
-        val place = position(categories.indexOfFirst { it.id == id }, categories.size)
-        return listOf(
+        val category = prefs.customCategory(id) ?: return emptyList()
+        val items = ArrayList<XmbItem>()
+        items.add(
             XmbItem(
                 id = "cc_apps_$id",
                 label = s(R.string.cc_apps),
                 sub = context.getString(R.string.apps_count, category.packages.size),
                 glyph = Glyphs.APPS,
                 action = XmbAction.Submenu { customCategoryApps(id) }
-            ),
-            XmbItem(
-                id = "cc_order_$id",
-                label = s(R.string.cc_order),
-                sub = s(R.string.cc_order_sub),
-                glyph = Glyphs.UP,
-                action = XmbAction.Submenu { customCategoryOrder(id) }
-            ),
+            )
+        )
+        if (assigned(category).distinctBy { it.packageName }.size > 1) {
+            items.add(
+                XmbItem(
+                    id = "cc_order_$id",
+                    label = s(R.string.cc_order),
+                    sub = s(R.string.cc_drag_sub),
+                    glyph = Glyphs.UP,
+                    action = XmbAction.Reorder(
+                        provider = { customCategoryOrder(id) },
+                        commit = { packages ->
+                            prefs.reorderCustomCategoryApps(id, packages)
+                        }
+                    )
+                )
+            )
+        }
+        items.add(
             XmbItem(
                 id = "cc_rename_$id",
                 label = s(R.string.cc_rename),
                 sub = category.name.ifBlank { s(R.string.cc_untitled) },
                 glyph = Glyphs.INFO,
                 action = XmbAction.Command { host.renameCustomCategory(id, category.name) }
-            ),
+            )
+        )
+        items.add(
             XmbItem(
                 id = "cc_icon_$id",
                 label = s(R.string.cc_icon),
                 glyph = category.glyph,
                 action = XmbAction.Submenu { customCategoryGlyphs(id) }
-            ),
-            moveItem("cc_left_$id", R.string.cc_move_left, place, Glyphs.BACK) {
-                prefs.moveCustomCategory(id, -1)
-            },
-            moveItem("cc_right_$id", R.string.cc_move_right, place, Glyphs.FORWARD) {
-                prefs.moveCustomCategory(id, 1)
-            },
-            moveItem("cc_first_$id", R.string.cc_move_first, place, Glyphs.BACK) {
-                prefs.moveCustomCategoryToEdge(id, true)
-            },
-            moveItem("cc_last_$id", R.string.cc_move_last, place, Glyphs.FORWARD) {
-                prefs.moveCustomCategoryToEdge(id, false)
-            },
+            )
+        )
+        items.add(
             XmbItem(
                 id = "cc_delete_$id",
                 label = s(R.string.cc_delete),
@@ -951,73 +1023,32 @@ class MenuBuilder(
                 }
             )
         )
-    }
-
-    /** The applications of one column, in their order, each with its own moves. */
-    private fun customCategoryOrder(id: String): List<XmbItem> {
-        val category = prefs.customCategory(id) ?: return emptyList()
-        val entries = assigned(category).distinctBy { it.packageName }
-        val items = entries.mapIndexed { index, entry ->
-            XmbItem(
-                id = "cc_order_" + id + "_" + entry.packageName,
-                label = entry.label,
-                sub = position(index, entries.size),
-                iconKey = entry.iconKey,
-                iconLoader = entry.loadIcon,
-                bannerLoader = entry.loadBanner,
-                action = XmbAction.Submenu { customCategoryAppMoves(id, entry.packageName) }
-            )
-        }
-        return items.ifEmpty { listOf(emptyCustomItem()) }
+        return items
     }
 
     /**
-     * Moving one application about. The column behind stays open, so every step
-     * is watched from here: the row travels while the menu stays put.
+     * The applications of one column in their order, as rows to be dragged:
+     * the id of each row is the package it stands for.
      */
-    private fun customCategoryAppMoves(id: String, packageName: String): List<XmbItem> {
+    private fun customCategoryOrder(id: String): List<XmbItem> {
         val category = prefs.customCategory(id) ?: return emptyList()
-        val entries = assigned(category).distinctBy { it.packageName }
-        val place = position(entries.indexOfFirst { it.packageName == packageName }, entries.size)
-        return listOf(
-            moveItem("cc_up_" + id + "_" + packageName, R.string.cc_move_up, place, Glyphs.UP) {
-                prefs.moveCustomCategoryApp(id, packageName, -1)
-            },
-            moveItem("cc_down_" + id + "_" + packageName, R.string.cc_move_down, place, Glyphs.DOWN) {
-                prefs.moveCustomCategoryApp(id, packageName, 1)
-            },
-            moveItem("cc_top_" + id + "_" + packageName, R.string.cc_move_first, place, Glyphs.UP) {
-                prefs.moveCustomCategoryAppToEdge(id, packageName, true)
-            },
-            moveItem("cc_bottom_" + id + "_" + packageName, R.string.cc_move_last, place, Glyphs.DOWN) {
-                prefs.moveCustomCategoryAppToEdge(id, packageName, false)
-            }
-        )
+        return assigned(category).distinctBy { it.packageName }.map { entry ->
+            XmbItem(
+                id = entry.packageName,
+                label = entry.label,
+                iconKey = entry.iconKey,
+                iconLoader = entry.loadIcon,
+                bannerLoader = entry.loadBanner
+            )
+        }
     }
 
-    /** One step of a reordering, repeatable: the menu is rebuilt where it stands. */
-    private fun moveItem(
-        id: String,
-        labelRes: Int,
-        place: String?,
-        glyph: String,
-        perform: () -> Unit
-    ): XmbItem = XmbItem(
-        id = id,
-        label = s(labelRes),
-        sub = place,
-        glyph = glyph,
-        action = XmbAction.Command {
-            perform()
-            host.onCustomCategoriesChanged()
-        }
-    )
-
-    /** "3 of 7", or nothing at all when there is nothing to move. */
-    private fun position(index: Int, total: Int): String? =
-        if (index < 0 || total <= 0) null else context.getString(R.string.cc_position, index + 1, total)
-
-    /** The whole app list, with the ones already in the column marked. */
+    /**
+     * Every application installed, the way Niagara Launcher edits a category:
+     * the whole list stays in front of the user, and what is not in the column
+     * is faded rather than taken away, so adding or taking out an application is
+     * one touch on it wherever it is.
+     */
     private fun customCategoryApps(id: String): List<XmbItem> {
         val category = prefs.customCategory(id) ?: return emptyList()
         val items = apps.distinctBy { it.packageName }.map { entry ->
@@ -1029,6 +1060,7 @@ class MenuBuilder(
                 iconKey = entry.iconKey,
                 iconLoader = entry.loadIcon,
                 bannerLoader = entry.loadBanner,
+                dimmed = !assigned,
                 action = XmbAction.Command {
                     prefs.toggleCustomCategoryApp(id, entry.packageName)
                     host.onCustomCategoriesChanged()
@@ -1055,8 +1087,11 @@ class MenuBuilder(
         }
     }
 
-    private fun categoryModeName(mode: Int): Int =
-        if (mode == Prefs.CATEGORY_CUSTOM) R.string.category_custom else R.string.category_standard
+    private fun appListModeName(mode: Int): Int = when (mode) {
+        Prefs.APP_LIST_ALL -> R.string.app_list_all
+        Prefs.APP_LIST_CATEGORIES -> R.string.app_list_categories
+        else -> R.string.app_list_categories_and_all
+    }
 
     private fun glyphName(glyph: String): Int = when (glyph) {
         Glyphs.APPS -> R.string.icon_apps
@@ -1235,6 +1270,9 @@ class MenuBuilder(
     companion object {
         /** Id of the search column, the last one on the bar. */
         const val SEARCH_CATEGORY = "search"
+
+        /** Id of All applications, the last column wherever it is on the bar. */
+        const val ALL_APPS = "apps"
     }
 
     private fun s(res: Int): String = context.getString(res)

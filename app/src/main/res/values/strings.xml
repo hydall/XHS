@@ -26,7 +26,6 @@
     <!-- theme settings -->
     <string name="th_control">Control Mode</string>
     <string name="th_categories">Categories</string>
-    <string name="th_category_type">Category Type</string>
     <string name="th_category_labels">Category Labels</string>
     <string name="th_index_bar">Alphabet Index</string>
     <string name="th_index_bar_unavailable">%1$s · not available in swipe mode</string>
@@ -132,14 +131,22 @@
     <string name="background_wave_on_wallpaper">Wave over wallpaper</string>
     <string name="background_wave_on_wallpaper_sub">The wave, with the wallpaper between its ribbons</string>
     <string name="percent">%1$d%%</string>
-    <string name="category_standard">Standard</string>
-    <string name="category_standard_sub">The PS3 columns, filled in automatically</string>
     <string name="category_custom">My categories</string>
-    <string name="category_custom_sub">Settings, your own columns and All applications</string>
     <string name="favorite_none">No favourite</string>
     <string name="favorite_none_sub">Start on the applications, Home leaves the bar alone</string>
 
     <!-- custom categories -->
+    <string name="th_app_list">How to show app list</string>
+    <string name="app_list_all">All applications</string>
+    <string name="app_list_all_sub">One column with every application</string>
+    <string name="app_list_categories">Categories</string>
+    <string name="app_list_categories_sub">Only your category columns</string>
+    <string name="app_list_categories_and_all">Categories + All applications</string>
+    <string name="app_list_categories_and_all_sub">Your category columns, then All applications</string>
+    <string name="th_single_column">Change only one column per swipe</string>
+    <string name="cc_categories_order">Category order</string>
+    <string name="cc_drag_sub">Drag to arrange</string>
+    <string name="reorder_hint">Hold a row or drag ≡ to move it</string>
     <string name="cc_new">New category</string>
     <string name="cc_new_sub">Create a column of your own</string>
     <string name="cc_my_categories_sub">New category plus all your columns</string>
@@ -147,14 +154,6 @@
     <string name="cc_untitled">Category</string>
     <string name="cc_apps">Applications</string>
     <string name="cc_order">Application order</string>
-    <string name="cc_order_sub">Arrange the column by hand</string>
-    <string name="cc_position">%1$d of %2$d</string>
-    <string name="cc_move_left">Move left</string>
-    <string name="cc_move_right">Move right</string>
-    <string name="cc_move_up">Move up</string>
-    <string name="cc_move_down">Move down</string>
-    <string name="cc_move_first">To the start</string>
-    <string name="cc_move_last">To the end</string>
     <string name="cc_rename">Rename</string>
     <string name="cc_icon">Icon</string>
     <string name="cc_delete">Delete category</string>
