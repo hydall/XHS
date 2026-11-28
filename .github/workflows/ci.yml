@@ -35,6 +35,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        # The action's default list starts with the long retired "tools"
+        # package, which current cmdline-tools no longer has, and sdkmanager
+        # fails on it. The Android Gradle plugin fetches the platform and the
+        # build tools it needs by itself.
+        with:
+          packages: platform-tools
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
