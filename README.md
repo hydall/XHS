@@ -76,6 +76,7 @@ There are multiple ways to navigate through XHS:
 
 - PS3 wave engine ported from [linkev/PlayStation-3-XMB](https://github.com/linkev/PlayStation-3-XMB)
 - PSP wave ported from [PSP XMB Original Theme Wave Animation](https://steamcommunity.com/sharedfiles/filedetails/?id=3019859948)
+- Palette and wave icons from [Material Symbols](https://github.com/google/material-design-icons) (Apache License 2.0)
 
 If you are the author of either, feel free to open an issue if you are uncomfortable with me using it.
 

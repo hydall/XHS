@@ -126,7 +126,10 @@ object Glyphs {
 
     /**
      * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
-     * Keys not listed here fall back to the hand drawn vectors above.
+     * Keys not listed here fall back to the hand drawn vectors above. The
+     * palette and the wave, which the sheet has no icon for, come from Material
+     * Symbols (`mat_*`, Apache License 2.0): filled, rounded shapes that sit
+     * among the sheet's own better than anything drawn here did.
      *
      * The settings pack of the sheet is cut three ways: `orig_set_*` is an icon
      * of it whole, badge and all; `orig_display`, `orig_screen`, `orig_sound`,
@@ -163,7 +166,9 @@ object Glyphs {
         HOME to R.drawable.orig_user_home,
         HELP to R.drawable.orig_layer_43,
         SETTINGS_CLOCK to R.drawable.orig_layer_28,
-        SETTINGS_CONTROLS to R.drawable.orig_layer_20
+        SETTINGS_CONTROLS to R.drawable.orig_layer_20,
+        PALETTE to R.drawable.mat_palette,
+        WAVE to R.drawable.mat_airwave
     )
 
     /** Resource id of the original icon for [key], or 0 if it is hand drawn. */
@@ -390,17 +395,6 @@ object Glyphs {
                 c.drawRoundRect(RectF(45f, 42f, 55f, 72f), 5f, 5f, fill)
             }
 
-            PALETTE -> {
-                val p = Path()
-                p.fillType = Path.FillType.EVEN_ODD
-                p.addOval(RectF(10f, 12f, 90f, 88f), Path.Direction.CW)
-                p.addCircle(34f, 32f, 7f, Path.Direction.CW)
-                p.addCircle(62f, 26f, 7f, Path.Direction.CW)
-                p.addCircle(76f, 50f, 7f, Path.Direction.CW)
-                p.addCircle(40f, 66f, 12f, Path.Direction.CW)
-                c.drawPath(p, fill)
-            }
-
             SPEED -> {
                 stroke.strokeWidth = 8f
                 c.drawArc(RectF(14f, 24f, 86f, 96f), 180f, 180f, false, stroke)
@@ -566,20 +560,6 @@ object Glyphs {
                 p.moveTo(14f, 62f)
                 p.lineTo(82f, 62f)
                 c.drawPath(p, stroke)
-            }
-
-            WAVE -> {
-                // Two ribbons crossing, the way the background draws them.
-                stroke.strokeWidth = 10f
-                val a = Path()
-                a.moveTo(8f, 64f)
-                a.cubicTo(30f, 4f, 58f, 96f, 92f, 30f)
-                c.drawPath(a, stroke)
-                stroke.strokeWidth = 6f
-                val b = Path()
-                b.moveTo(8f, 36f)
-                b.cubicTo(36f, 92f, 62f, 8f, 92f, 68f)
-                c.drawPath(b, stroke)
             }
 
             PICTURE, PICTURE_WAVE -> {
