@@ -265,9 +265,10 @@ class MenuBuilder(
      * settings of the system, and what it is at the bottom.
      *
      * Every row of it carries a whole icon of the settings pack of the console:
-     * the symbol of what the row is about with the wrench in its corner. What
-     * is inside a row is marked with that wrench alone (see [Glyphs.WRENCH]):
-     * one level down every row sets a value, and the value is what it says.
+     * the symbol of what the row is about with the wrench in its corner. The
+     * rows inside are drawn the same way, a symbol of their own under the
+     * wrench (see [Glyphs.setting]); a row that is a value to pick, one more
+     * level down, carries the symbol alone.
      */
     private fun settingsItems(): List<XmbItem> = listOf(
         XmbItem(
@@ -328,7 +329,7 @@ class MenuBuilder(
                 id = "th_background_type",
                 label = s(R.string.th_background_type),
                 sub = s(backgroundModeName(mode)),
-                glyph = Glyphs.WRENCH,
+                glyph = Glyphs.setting(Glyphs.LAYERS),
                 action = XmbAction.Submenu { backgroundTypeItems() }
             )
         )
@@ -337,7 +338,7 @@ class MenuBuilder(
                 id = "bg_pick",
                 label = s(R.string.th_wallpaper_pick),
                 sub = s(R.string.th_wallpaper_pick_sub),
-                glyph = Glyphs.WRENCH,
+                glyph = Glyphs.setting(Glyphs.PICTURE),
                 action = XmbAction.Launch { source ->
                     host.launchIntent(Intent(Intent.ACTION_SET_WALLPAPER), source)
                 }
@@ -349,7 +350,7 @@ class MenuBuilder(
                     id = "th_wave_type",
                     label = s(R.string.th_wave_type),
                     sub = s(waveTypeName(prefs.waveType)),
-                    glyph = Glyphs.WRENCH,
+                    glyph = Glyphs.setting(Glyphs.WAVE),
                     action = XmbAction.Options {
                         listOf(
                             optionItem("wave_ps3", R.string.wave_ps3, prefs.waveType == Prefs.WAVE_TYPE_PS3) {
@@ -392,7 +393,7 @@ class MenuBuilder(
         id = "th_color",
         label = s(R.string.th_color),
         sub = s(XmbThemes.byId(prefs.themeId, prefs.customColor, prefs.materialYouColor()).nameRes),
-        glyph = Glyphs.WRENCH,
+        glyph = Glyphs.setting(Glyphs.PALETTE),
         action = XmbAction.Submenu { colorItems() }
     )
 
@@ -401,7 +402,7 @@ class MenuBuilder(
         id = "th_daynight",
         label = s(R.string.th_daynight),
         sub = s(dayNightName(prefs.dayNight)),
-        glyph = Glyphs.WRENCH,
+        glyph = Glyphs.setting(Glyphs.MOON),
         action = XmbAction.Options {
             (0..2).map { mode ->
                 optionItem("daynight_$mode", dayNightName(mode), prefs.dayNight == mode) {
@@ -428,7 +429,7 @@ class MenuBuilder(
         val items = ArrayList<XmbItem>(waveMotionItems())
         if (prefs.waveType != Prefs.WAVE_TYPE_PSP) {
             items.add(
-                toggle("th_particles", R.string.th_particles, Glyphs.WRENCH, prefs.particles) {
+                toggle("th_particles", R.string.th_particles, Glyphs.setting(Glyphs.SPARKLE), prefs.particles) {
                     prefs.particles = it
                 }
             )
@@ -441,7 +442,7 @@ class MenuBuilder(
             id = "th_speed",
             label = s(R.string.th_wave_speed),
             sub = s(waveSpeedName(prefs.waveSpeed)),
-            glyph = Glyphs.WRENCH,
+            glyph = Glyphs.setting(Glyphs.SPEED),
             action = XmbAction.Options {
                 (0..2).map { mode ->
                     optionItem("speed_$mode", waveSpeedName(mode), prefs.waveSpeed == mode) {
@@ -455,7 +456,7 @@ class MenuBuilder(
             id = "th_amount",
             label = s(R.string.th_wave_amount),
             sub = s(waveAmountName(prefs.waveAmount)),
-            glyph = Glyphs.WRENCH,
+            glyph = Glyphs.setting(Glyphs.LEVELS),
             action = XmbAction.Options {
                 (0..2).map { mode ->
                     optionItem("amount_$mode", waveAmountName(mode), prefs.waveAmount == mode) {
@@ -487,19 +488,19 @@ class MenuBuilder(
             id = "th_control",
             label = s(R.string.th_control),
             sub = s(controlModeName(prefs.controlMode)),
-            glyph = Glyphs.WRENCH,
+            glyph = Glyphs.SETTINGS_CONTROLS,
             action = XmbAction.Submenu { controlItems() }
         ),
         // How far one sideways swipe may carry the bar, in either control mode.
         toggle(
-            "th_single_column", R.string.th_single_column, Glyphs.WRENCH,
+            "th_single_column", R.string.th_single_column, Glyphs.setting(Glyphs.ONE_STEP),
             prefs.singleColumnSwipe
         ) { prefs.singleColumnSwipe = it },
         XmbItem(
             id = "th_category_labels",
             label = s(R.string.th_category_labels),
             sub = s(categoryLabelsName(prefs.categoryLabels)),
-            glyph = Glyphs.WRENCH,
+            glyph = Glyphs.setting(Glyphs.LABEL),
             action = XmbAction.Submenu { categoryLabelItems() }
         ),
         indexBarItem(),
@@ -507,7 +508,7 @@ class MenuBuilder(
             id = "th_clock",
             label = s(R.string.th_clock),
             sub = s(clockModeName(prefs.clockMode)),
-            glyph = Glyphs.WRENCH,
+            glyph = Glyphs.SETTINGS_CLOCK,
             action = XmbAction.Options {
                 (Prefs.CLOCK_OFF..Prefs.CLOCK_PSP).map { mode ->
                     optionItem("clock_$mode", clockModeName(mode), prefs.clockMode == mode) {
@@ -517,32 +518,32 @@ class MenuBuilder(
                 }
             }
         ),
-        toggle("th_fullscreen", R.string.th_fullscreen, Glyphs.WRENCH, prefs.fullscreen) {
+        toggle("th_fullscreen", R.string.th_fullscreen, Glyphs.setting(Glyphs.FULLSCREEN), prefs.fullscreen) {
             prefs.fullscreen = it
         },
-        toggle("th_landscape", R.string.th_landscape, Glyphs.WRENCH, prefs.forceLandscape) {
+        toggle("th_landscape", R.string.th_landscape, Glyphs.setting(Glyphs.ROTATE), prefs.forceLandscape) {
             prefs.forceLandscape = it
         },
-        slider("th_text_size", R.string.th_text_size, Glyphs.WRENCH, 70, 140, { prefs.textSize }) {
+        slider("th_text_size", R.string.th_text_size, Glyphs.setting(Glyphs.TEXT_SIZE), 70, 140, { prefs.textSize }) {
             prefs.textSize = it
         },
-        slider("th_icon_size", R.string.th_icon_size, Glyphs.WRENCH, 70, 140, { prefs.iconSize }) {
+        slider("th_icon_size", R.string.th_icon_size, Glyphs.setting(Glyphs.ICON_SIZE), 70, 140, { prefs.iconSize }) {
             prefs.iconSize = it
         },
         XmbItem(
             id = "th_app_icon",
             label = s(R.string.th_app_icon),
             sub = s(appIconModeName(prefs.appIconMode)),
-            glyph = Glyphs.WRENCH,
+            glyph = Glyphs.setting(Glyphs.SHAPES),
             action = XmbAction.Submenu { appIconItems() }
         ),
-        slider("th_category_position", R.string.th_category_position, Glyphs.WRENCH, -120, 120, { prefs.categoryVerticalOffset }) {
+        slider("th_category_position", R.string.th_category_position, Glyphs.setting(Glyphs.MOVE_V), -120, 120, { prefs.categoryVerticalOffset }) {
             prefs.categoryVerticalOffset = it
         },
-        slider("th_item_position", R.string.th_item_position, Glyphs.WRENCH, -120, 120, { prefs.itemHorizontalOffset }) {
+        slider("th_item_position", R.string.th_item_position, Glyphs.setting(Glyphs.MOVE_H), -120, 120, { prefs.itemHorizontalOffset }) {
             prefs.itemHorizontalOffset = it
         },
-        toggle("th_sound", R.string.th_sound, Glyphs.WRENCH, prefs.sounds) {
+        toggle("th_sound", R.string.th_sound, Glyphs.SETTINGS_SOUND, prefs.sounds) {
             prefs.sounds = it
         }
     )
@@ -559,10 +560,10 @@ class MenuBuilder(
                 id = "th_index_bar",
                 label = s(R.string.th_index_bar),
                 sub = context.getString(R.string.th_index_bar_unavailable, value),
-                glyph = Glyphs.WRENCH
+                glyph = Glyphs.setting(Glyphs.INDEX)
             )
         }
-        return toggle("th_index_bar", R.string.th_index_bar, Glyphs.WRENCH, prefs.indexBar) {
+        return toggle("th_index_bar", R.string.th_index_bar, Glyphs.setting(Glyphs.INDEX), prefs.indexBar) {
             prefs.indexBar = it
         }
     }
@@ -697,11 +698,11 @@ class MenuBuilder(
      */
     private fun wallpaperItems(): List<XmbItem> = listOf(
         slider(
-            "bg_dim", R.string.th_wallpaper_dim, Glyphs.WRENCH, 0, 90,
+            "bg_dim", R.string.th_wallpaper_dim, Glyphs.setting(Glyphs.SUN), 0, 90,
             { prefs.wallpaperDim }, percent(prefs.wallpaperDim)
         ) { prefs.wallpaperDim = it },
         slider(
-            "bg_blur", R.string.th_wallpaper_blur, Glyphs.WRENCH, 0, 100,
+            "bg_blur", R.string.th_wallpaper_blur, Glyphs.setting(Glyphs.DROP), 0, 100,
             { prefs.wallpaperBlur }, blurValue()
         ) { prefs.wallpaperBlur = it }
     )
@@ -712,7 +713,11 @@ class MenuBuilder(
             label = s(labelRes),
             sub = if (prefs.backgroundMode == mode) s(R.string.value_selected) else s(subRes),
             current = prefs.backgroundMode == mode,
-            glyph = Glyphs.WRENCH,
+            glyph = when (mode) {
+                Prefs.BACKGROUND_WALLPAPER -> Glyphs.PICTURE
+                Prefs.BACKGROUND_WAVE_ON_WALLPAPER -> Glyphs.PICTURE_WAVE
+                else -> Glyphs.WAVE
+            },
             action = XmbAction.Command {
                 prefs.backgroundMode = mode
                 host.onDisplayPrefsChanged()
@@ -775,7 +780,7 @@ class MenuBuilder(
         label = s(labelRes),
         sub = if (prefs.categoryLabels == mode) s(R.string.value_selected) else s(subRes),
         current = prefs.categoryLabels == mode,
-        glyph = Glyphs.APPS,
+        glyph = if (mode == Prefs.LABELS_ALL) Glyphs.LABELS else Glyphs.LABEL,
         action = XmbAction.Command {
             prefs.categoryLabels = mode
             host.onDisplayPrefsChanged()
@@ -796,7 +801,7 @@ class MenuBuilder(
                 id = "th_app_list",
                 label = s(R.string.th_app_list),
                 sub = s(appListModeName(mode)),
-                glyph = Glyphs.WRENCH,
+                glyph = Glyphs.setting(Glyphs.LIST),
                 action = XmbAction.Submenu { appListModeItems() }
             )
         )
@@ -806,7 +811,7 @@ class MenuBuilder(
         if (mode == Prefs.APP_LIST_CATEGORIES) {
             items.add(
                 toggle(
-                    "th_search_category", R.string.th_search_category, Glyphs.WRENCH,
+                    "th_search_category", R.string.th_search_category, Glyphs.setting(Glyphs.SEARCH),
                     prefs.searchCategory, applied = { host.onCustomCategoriesChanged() }
                 ) { prefs.searchCategory = it }
             )
@@ -817,7 +822,7 @@ class MenuBuilder(
                     id = "cc_my_categories",
                     label = s(R.string.category_custom),
                     sub = s(R.string.cc_my_categories_sub),
-                    glyph = Glyphs.WRENCH,
+                    glyph = Glyphs.setting(Glyphs.FOLDER),
                     action = XmbAction.Submenu { myCategoriesItems() }
                 )
             )
@@ -945,7 +950,11 @@ class MenuBuilder(
             label = s(labelRes),
             sub = if (prefs.appListMode == mode) s(R.string.value_selected) else s(subRes),
             current = prefs.appListMode == mode,
-            glyph = Glyphs.WRENCH,
+            glyph = when (mode) {
+                Prefs.APP_LIST_ALL -> Glyphs.APPS
+                Prefs.APP_LIST_CATEGORIES -> Glyphs.FOLDER
+                else -> Glyphs.FOLDERS
+            },
             action = XmbAction.Command {
                 prefs.appListMode = mode
                 host.onCustomCategoriesChanged()
@@ -1090,7 +1099,13 @@ class MenuBuilder(
             else -> null
         },
         current = prefs.appIconMode == mode,
-        glyph = Glyphs.APPS,
+        glyph = when (mode) {
+            Prefs.APP_ICON_TV -> Glyphs.SHAPE_TV
+            Prefs.APP_ICON_ROUND -> Glyphs.SHAPE_ROUND
+            Prefs.APP_ICON_MATERIAL_YOU -> Glyphs.PALETTE
+            Prefs.APP_ICON_GLASS -> Glyphs.SHAPE_GLASS
+            else -> Glyphs.SHAPE_SQUARE
+        },
         action = XmbAction.Command {
             prefs.appIconMode = mode
             host.onAppIconModeChanged()

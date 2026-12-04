@@ -3006,15 +3006,16 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     /**
      * The cursor under the finger, moving row for row with it.
      *
-     * A swipe up walks up the column and a swipe down walks down it: the finger
-     * carries the cursor, not the strip of rows behind it. [accY] counts a swipe
-     * up as positive, which is why it comes off the anchor rather than onto it.
+     * The rows follow the finger, the way any list on a touch screen does: a
+     * swipe up pulls the column up, bringing the rows below onto the cross
+     * point, and a swipe down brings back the ones above. [accY] counts a swipe
+     * up as positive, so it goes onto the anchor.
      */
     private fun dragColumn() {
         if (itemSpacing <= 0f) return
         val items = activeItems()
         if (items.isEmpty()) return
-        val pos = (dragAnchor - accY / itemSpacing).coerceIn(0f, items.size - 1f)
+        val pos = (dragAnchor + accY / itemSpacing).coerceIn(0f, items.size - 1f)
         setActivePos(pos)
         wakeIndexBar()
         val next = pos.roundToInt().coerceIn(0, items.size - 1)
@@ -3072,9 +3073,9 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             flingStreak = 0
             return
         }
-        // A throw carries on the way the drag was going: up the screen is up the
-        // list, so a flick up coasts towards the first row.
-        val direction = if (velocityY < 0) -1f else 1f
+        // A throw carries on the way the drag was going: the rows follow the
+        // finger, so a flick up coasts on down the list, towards the last row.
+        val direction = if (velocityY < 0) 1f else -1f
         flingStreak = if (now - flingStamp < FLING_STREAK_WINDOW &&
             direction.toInt() == flingDirection
         ) {

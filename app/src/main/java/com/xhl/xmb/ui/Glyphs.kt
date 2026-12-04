@@ -7,6 +7,7 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.Typeface
 import com.xhl.xmb.R
 
 /**
@@ -78,6 +79,51 @@ object Glyphs {
     const val HOME = "home"
     const val HELP = "help"
 
+    // Rows inside Settings: the icons of the settings pack the console has no
+    // sheet for, drawn here in its manner. On their own they mark a value one
+    // level down; in a row that sets something they are worn with the wrench,
+    // see [setting].
+    const val SETTINGS_CLOCK = "settings_clock"
+    const val SETTINGS_CONTROLS = "settings_controls"
+    const val WAVE = "wave"
+    const val PICTURE = "picture"
+    const val PICTURE_WAVE = "picture_wave"
+    const val LAYERS = "layers"
+    const val MOON = "moon"
+    const val SUN = "sun"
+    const val DROP = "drop"
+    const val LEVELS = "levels"
+    const val LABEL = "label"
+    const val LABELS = "labels"
+    const val INDEX = "index"
+    const val FULLSCREEN = "fullscreen"
+    const val ROTATE = "rotate"
+    const val TEXT_SIZE = "text_size"
+    const val ICON_SIZE = "icon_size"
+    const val SHAPES = "shapes"
+    const val SHAPE_TV = "shape_tv"
+    const val SHAPE_ROUND = "shape_round"
+    const val SHAPE_SQUARE = "shape_square"
+    const val SHAPE_GLASS = "shape_glass"
+    const val MOVE_H = "move_h"
+    const val MOVE_V = "move_v"
+    const val ONE_STEP = "one_step"
+    const val LIST = "list"
+    const val FOLDERS = "folders"
+
+    private const val SETTING_PREFIX = "setting:"
+
+    /**
+     * [symbol] the way the settings pack of the console draws it: the symbol
+     * in the lower right of the field, the disc of the wrench in the upper left
+     * with a gap cut around it. Works for any key, hand drawn or original.
+     */
+    fun setting(symbol: String): String = SETTING_PREFIX + symbol
+
+    /** The symbol under the wrench of a [setting] key, or null for any other. */
+    fun settingSymbol(key: String): String? =
+        if (key.startsWith(SETTING_PREFIX)) key.substring(SETTING_PREFIX.length) else null
+
     /**
      * Glyphs drawn from the original PS3 icon sheet ([R.drawable] `orig_*`).
      * Keys not listed here fall back to the hand drawn vectors above.
@@ -115,7 +161,9 @@ object Glyphs {
         SETTINGS_RESET to R.drawable.orig_set_reset,
         SETTINGS_SYSTEM to R.drawable.orig_set_system,
         HOME to R.drawable.orig_user_home,
-        HELP to R.drawable.orig_layer_43
+        HELP to R.drawable.orig_layer_43,
+        SETTINGS_CLOCK to R.drawable.orig_layer_28,
+        SETTINGS_CONTROLS to R.drawable.orig_layer_20
     )
 
     /** Resource id of the original icon for [key], or 0 if it is hand drawn. */
@@ -520,6 +568,262 @@ object Glyphs {
                 c.drawPath(p, stroke)
             }
 
+            WAVE -> {
+                // Two ribbons crossing, the way the background draws them.
+                stroke.strokeWidth = 10f
+                val a = Path()
+                a.moveTo(8f, 64f)
+                a.cubicTo(30f, 4f, 58f, 96f, 92f, 30f)
+                c.drawPath(a, stroke)
+                stroke.strokeWidth = 6f
+                val b = Path()
+                b.moveTo(8f, 36f)
+                b.cubicTo(36f, 92f, 62f, 8f, 92f, 68f)
+                c.drawPath(b, stroke)
+            }
+
+            PICTURE, PICTURE_WAVE -> {
+                val frame = Path()
+                frame.fillType = Path.FillType.EVEN_ODD
+                frame.addRoundRect(RectF(8f, 18f, 92f, 82f), 6f, 6f, Path.Direction.CW)
+                frame.addRect(RectF(16f, 26f, 84f, 74f), Path.Direction.CW)
+                c.drawPath(frame, fill)
+                if (key == PICTURE) {
+                    c.drawCircle(66f, 40f, 7f, fill)
+                    val hills = Path()
+                    hills.moveTo(16f, 74f)
+                    hills.lineTo(38f, 46f)
+                    hills.lineTo(54f, 64f)
+                    hills.lineTo(64f, 54f)
+                    hills.lineTo(84f, 74f)
+                    hills.close()
+                    c.drawPath(hills, fill)
+                } else {
+                    val w = Path()
+                    w.moveTo(16f, 74f)
+                    w.lineTo(16f, 58f)
+                    w.cubicTo(36f, 34f, 56f, 76f, 84f, 44f)
+                    w.lineTo(84f, 74f)
+                    w.close()
+                    c.drawPath(w, fill)
+                }
+            }
+
+            LAYERS -> {
+                // Three sheets lying one over the other, seen from the side.
+                val sheet = Path()
+                sheet.moveTo(50f, 10f)
+                sheet.lineTo(90f, 30f)
+                sheet.lineTo(50f, 50f)
+                sheet.lineTo(10f, 30f)
+                sheet.close()
+                c.drawPath(sheet, fill)
+                stroke.strokeWidth = 7f
+                for (dy in floatArrayOf(20f, 38f)) {
+                    val p = Path()
+                    p.moveTo(14f, 32f + dy)
+                    p.lineTo(50f, 50f + dy)
+                    p.lineTo(86f, 32f + dy)
+                    c.drawPath(p, stroke)
+                }
+            }
+
+            MOON -> {
+                c.drawCircle(46f, 52f, 36f, fill)
+                c.drawCircle(66f, 38f, 30f, clear)
+                // A small star beside the crescent.
+                val star = Path()
+                star.moveTo(74f, 62f)
+                star.quadTo(76f, 72f, 86f, 74f)
+                star.quadTo(76f, 76f, 74f, 86f)
+                star.quadTo(72f, 76f, 62f, 74f)
+                star.quadTo(72f, 72f, 74f, 62f)
+                star.close()
+                c.drawPath(star, fill)
+            }
+
+            SUN -> {
+                // Half lit: the brightness of what is behind the menu.
+                c.drawCircle(50f, 50f, 20f, fill)
+                stroke.strokeWidth = 7f
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    val cx = 50f + 32f * Math.cos(a).toFloat()
+                    val cy = 50f + 32f * Math.sin(a).toFloat()
+                    val ex = 50f + 42f * Math.cos(a).toFloat()
+                    val ey = 50f + 42f * Math.sin(a).toFloat()
+                    c.drawLine(cx, cy, ex, ey, stroke)
+                }
+                c.drawArc(RectF(36f, 36f, 64f, 64f), -90f, 180f, true, clear)
+            }
+
+            DROP -> {
+                val p = Path()
+                p.moveTo(50f, 8f)
+                p.cubicTo(62f, 28f, 80f, 44f, 80f, 62f)
+                p.cubicTo(80f, 80f, 66f, 92f, 50f, 92f)
+                p.cubicTo(34f, 92f, 20f, 80f, 20f, 62f)
+                p.cubicTo(20f, 44f, 38f, 28f, 50f, 8f)
+                p.close()
+                c.drawPath(p, fill)
+                stroke.strokeWidth = 6f
+                stroke.xfermode = clear.xfermode
+                c.drawArc(RectF(30f, 46f, 66f, 82f), 100f, 70f, false, stroke)
+                stroke.xfermode = null
+            }
+
+            LEVELS -> {
+                for (i in 0 until 4) {
+                    val x = 12f + i * 20f
+                    val top = 70f - i * 18f
+                    c.drawRoundRect(RectF(x, top, x + 14f, 86f), 3f, 3f, fill)
+                }
+            }
+
+            LABEL, LABELS -> {
+                val p = if (key == LABELS) {
+                    // A second tag behind the first: every category named.
+                    stroke.strokeWidth = 6f
+                    c.drawPath(tag(10f, 16f, 0.8f), stroke)
+                    c.drawPath(tag(20f, 26f, 0.92f), clear)
+                    tag(26f, 32f, 0.8f)
+                } else {
+                    tag(14f, 22f, 1f)
+                }
+                p.fillType = Path.FillType.EVEN_ODD
+                c.drawPath(p, fill)
+            }
+
+            INDEX -> {
+                // The alphabet strip down the edge, a letter at either end.
+                stroke.strokeWidth = 6f
+                c.drawRoundRect(RectF(30f, 6f, 70f, 94f), 20f, 20f, stroke)
+                letter(c, "A", 50f, 36f, 26f, fill)
+                letter(c, "Z", 50f, 78f, 26f, fill)
+            }
+
+            FULLSCREEN -> {
+                stroke.strokeWidth = 9f
+                val p = Path()
+                p.moveTo(12f, 36f); p.lineTo(12f, 12f); p.lineTo(36f, 12f)
+                p.moveTo(64f, 12f); p.lineTo(88f, 12f); p.lineTo(88f, 36f)
+                p.moveTo(88f, 64f); p.lineTo(88f, 88f); p.lineTo(64f, 88f)
+                p.moveTo(36f, 88f); p.lineTo(12f, 88f); p.lineTo(12f, 64f)
+                c.drawPath(p, stroke)
+                c.drawRoundRect(RectF(30f, 34f, 70f, 66f), 4f, 4f, fill)
+            }
+
+            ROTATE -> {
+                // A handset lying on its side and the turn that put it there.
+                val phone = Path()
+                phone.fillType = Path.FillType.EVEN_ODD
+                phone.addRoundRect(RectF(8f, 46f, 82f, 88f), 7f, 7f, Path.Direction.CW)
+                phone.addRect(RectF(18f, 53f, 72f, 81f), Path.Direction.CW)
+                c.drawPath(phone, fill)
+                stroke.strokeWidth = 7f
+                c.drawArc(RectF(30f, 10f, 84f, 64f), -160f, 110f, false, stroke)
+                val head = Path()
+                head.moveTo(88f, 28f)
+                head.lineTo(70f, 34f)
+                head.lineTo(84f, 46f)
+                head.close()
+                c.drawPath(head, fill)
+            }
+
+            TEXT_SIZE -> {
+                letter(c, "A", 36f, 84f, 84f, fill)
+                letter(c, "A", 80f, 84f, 44f, fill)
+            }
+
+            ICON_SIZE -> {
+                stroke.strokeWidth = 6f
+                c.drawRoundRect(RectF(30f, 10f, 90f, 70f), 10f, 10f, stroke)
+                c.drawRoundRect(RectF(10f, 56f, 44f, 90f), 7f, 7f, fill)
+                val arrow = Path()
+                arrow.moveTo(52f, 48f)
+                arrow.lineTo(72f, 28f)
+                c.drawPath(arrow, stroke)
+                val head = Path()
+                head.moveTo(78f, 22f)
+                head.lineTo(76f, 42f)
+                head.lineTo(58f, 24f)
+                head.close()
+                c.drawPath(head, fill)
+            }
+
+            SHAPES -> {
+                c.drawRoundRect(RectF(8f, 30f, 52f, 74f), 9f, 9f, fill)
+                c.drawCircle(64f, 52f, 27f, clear)
+                c.drawCircle(64f, 52f, 22f, fill)
+            }
+
+            SHAPE_TV -> {
+                // The bulging screen of an old set, the shape of the icons on the console.
+                val p = Path()
+                p.moveTo(14f, 24f)
+                p.quadTo(50f, 16f, 86f, 24f)
+                p.quadTo(94f, 50f, 86f, 76f)
+                p.quadTo(50f, 84f, 14f, 76f)
+                p.quadTo(6f, 50f, 14f, 24f)
+                p.close()
+                c.drawPath(p, fill)
+            }
+
+            SHAPE_ROUND -> c.drawCircle(50f, 50f, 38f, fill)
+
+            SHAPE_SQUARE -> c.drawRoundRect(RectF(14f, 14f, 86f, 86f), 16f, 16f, fill)
+
+            SHAPE_GLASS -> {
+                c.drawRoundRect(RectF(14f, 14f, 86f, 86f), 16f, 16f, fill)
+                // The glint across the top of a pane of glass.
+                val glint = Path()
+                glint.moveTo(24f, 50f)
+                glint.quadTo(26f, 26f, 50f, 24f)
+                stroke.strokeWidth = 7f
+                stroke.xfermode = clear.xfermode
+                c.drawPath(glint, stroke)
+                stroke.xfermode = null
+            }
+
+            MOVE_H, MOVE_V -> {
+                val saved = c.save()
+                if (key == MOVE_V) c.rotate(90f, 50f, 50f)
+                stroke.strokeWidth = 8f
+                c.drawLine(26f, 50f, 74f, 50f, stroke)
+                val heads = Path()
+                heads.moveTo(8f, 50f); heads.lineTo(30f, 34f); heads.lineTo(30f, 66f); heads.close()
+                heads.moveTo(92f, 50f); heads.lineTo(70f, 34f); heads.lineTo(70f, 66f); heads.close()
+                c.drawPath(heads, fill)
+                c.restoreToCount(saved)
+            }
+
+            ONE_STEP -> {
+                // A column, and one step along to the next.
+                c.drawRoundRect(RectF(10f, 14f, 34f, 86f), 5f, 5f, fill)
+                stroke.strokeWidth = 6f
+                c.drawRoundRect(RectF(66f, 14f, 90f, 86f), 5f, 5f, stroke)
+                stroke.strokeWidth = 7f
+                c.drawLine(40f, 50f, 54f, 50f, stroke)
+                val head = Path()
+                head.moveTo(62f, 50f); head.lineTo(48f, 39f); head.lineTo(48f, 61f); head.close()
+                c.drawPath(head, fill)
+            }
+
+            LIST -> {
+                for (i in 0 until 4) {
+                    val y = 16f + i * 20f
+                    c.drawRoundRect(RectF(10f, y, 24f, y + 12f), 3f, 3f, fill)
+                    c.drawRoundRect(RectF(32f, y + 1f, 90f, y + 11f), 3f, 3f, fill)
+                }
+            }
+
+            FOLDERS -> {
+                stroke.strokeWidth = 6f
+                c.drawPath(folder(22f, 14f, 0.78f), stroke)
+                c.drawPath(folder(6f, 34f, 0.78f), clear)
+                c.drawPath(folder(10f, 38f, 0.7f), fill)
+            }
+
             TOGGLE_ON, TOGGLE_OFF -> {
                 stroke.strokeWidth = 6f
                 c.drawRoundRect(RectF(12f, 34f, 88f, 66f), 16f, 16f, stroke)
@@ -531,6 +835,41 @@ object Glyphs {
                 c.drawRoundRect(RectF(20f, 20f, 80f, 80f), 10f, 10f, stroke)
             }
         }
+    }
+
+    /** A luggage tag pointing left, its hole cut through, [k] times 76 wide. */
+    private fun tag(x: Float, y: Float, k: Float): Path {
+        val p = Path()
+        p.moveTo(x, y + 26f * k)
+        p.lineTo(x + 22f * k, y)
+        p.lineTo(x + 76f * k, y)
+        p.lineTo(x + 76f * k, y + 52f * k)
+        p.lineTo(x + 22f * k, y + 52f * k)
+        p.close()
+        p.addCircle(x + 24f * k, y + 26f * k, 6f * k, Path.Direction.CW)
+        return p
+    }
+
+    /** The folder of [FOLDER], scaled by [k] and moved to [x] / [y]. */
+    private fun folder(x: Float, y: Float, k: Float): Path {
+        val p = Path()
+        p.moveTo(x, y + 54f * k)
+        p.lineTo(x, y)
+        p.lineTo(x + 28f * k, y)
+        p.lineTo(x + 36f * k, y + 10f * k)
+        p.lineTo(x + 76f * k, y + 10f * k)
+        p.lineTo(x + 76f * k, y + 54f * k)
+        p.close()
+        return p
+    }
+
+    /** One bold capital, centred on [cx], standing on [baseline], [size] tall in em. */
+    private fun letter(c: Canvas, text: String, cx: Float, baseline: Float, size: Float, paint: Paint) {
+        val p = Paint(paint)
+        p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = size
+        c.drawText(text, cx, baseline, p)
     }
 
     private fun person(c: Canvas, cx: Float, cy: Float, k: Float, paint: Paint) {

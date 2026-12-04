@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.util.LruCache
 import androidx.core.content.res.ResourcesCompat
@@ -131,26 +134,65 @@ class GlyphCache(
         sc.translate(dx, dy)
         sc.translate(pad, pad)
 
-        val res = Glyphs.originalRes(key)
-        if (res != 0) {
-            val d = try {
-                ResourcesCompat.getDrawable(context.resources, res, null)
-            } catch (t: Throwable) {
-                null
-            }
-            if (d != null) {
-                // No room is left around it here: what the icon is worth on the
-                // bar is settled by the fit, off what it really draws, and not
-                // by the box the sheet authored it in.
-                d.setBounds(0, 0, renderSize, renderSize)
-                d.mutate().setTint(Color.WHITE)
-                d.draw(sc)
-                d.clearColorFilter()
-            }
-        } else {
-            Glyphs.render(sc, key, renderSize.toFloat(), Color.WHITE)
-        }
+        val symbol = Glyphs.settingSymbol(key)
+        if (symbol != null) drawSetting(sc, symbol) else drawKey(sc, key, renderSize.toFloat())
         return shape
+    }
+
+    /**
+     * One glyph in a [size] square whose top left corner is the canvas origin:
+     * the original icon where there is one, the hand drawn vector otherwise.
+     */
+    private fun drawKey(canvas: Canvas, key: String, size: Float) {
+        val res = Glyphs.originalRes(key)
+        if (res == 0) {
+            Glyphs.render(canvas, key, size, Color.WHITE)
+            return
+        }
+        val d = try {
+            ResourcesCompat.getDrawable(context.resources, res, null)
+        } catch (t: Throwable) {
+            null
+        } ?: return
+        // No room is left around it here: what the icon is worth on the bar
+        // is settled by the fit, off what it really draws, and not by the box
+        // the sheet authored it in.
+        d.setBounds(0, 0, size.toInt(), size.toInt())
+        d.mutate().setTint(Color.WHITE)
+        d.draw(canvas)
+        d.clearColorFilter()
+    }
+
+    /**
+     * [symbol] laid out the way the settings pack of the sheet lays out its
+     * icons (`orig_set_*`): the symbol in the lower right, the wrench disc in
+     * the upper left, and a ring of nothing between them so the two read as
+     * one badge on one symbol. The proportions are measured off the sheet's
+     * own date and time icon.
+     */
+    private fun drawSetting(canvas: Canvas, symbol: String) {
+        val s = renderSize.toFloat()
+
+        val symbolSize = s * 0.66f
+        var saved = canvas.save()
+        canvas.translate(s * 0.635f - symbolSize / 2f, s * 0.648f - symbolSize / 2f)
+        drawKey(canvas, symbol, symbolSize)
+        canvas.restoreToCount(saved)
+
+        val badgeX = s * 0.256f
+        val badgeY = s * 0.2425f
+        canvas.drawCircle(badgeX, badgeY, s * 0.25f, clearPaint)
+
+        // The wrench of the sheet is a disc of 21 in a field of 24.
+        val badgeSize = s * 0.412f
+        saved = canvas.save()
+        canvas.translate(badgeX - badgeSize / 2f, badgeY - badgeSize / 2f)
+        drawKey(canvas, Glyphs.WRENCH, badgeSize)
+        canvas.restoreToCount(saved)
+    }
+
+    private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).also {
+        it.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
 
     /** The smallest box holding everything of [bmp] solid enough to count. */
