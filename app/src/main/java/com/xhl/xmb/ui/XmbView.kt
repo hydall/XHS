@@ -105,6 +105,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         private const val AXIS_Y = 2
 
         private const val ELLIPSIS = "…"
+        /** How long a name too long for its row stands still before it scrolls. */
+        private const val MARQUEE_HOLD = 1300L
 
         /**
          * Below this the release is the end of a drag and the column stops where
@@ -283,6 +285,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             panel.tapMode = value
             categoryTargets.clear()
             itemTargets.clear()
+            // How far apart the rows stand depends on how they are drawn.
+            updateLayout()
             invalidate()
         }
 
@@ -529,8 +533,6 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     private val clockPanelPath = Path()
     private val submenuArrowPath = Path()
 
-    /** Scratch buffer of the lines one label was folded into, see [wrapText]. */
-    private val wrapped = ArrayList<String>(2)
 
     // ------------------------------------------------------------ animation
 
@@ -1451,6 +1453,29 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         updateLayout()
     }
 
+    /**
+     * The distance from one row to the next, made to fit what the rows hold.
+     *
+     * Eighty is what the bar is designed around, and it stays that as long as
+     * everything fits in it. Bigger icons or bigger text ask for more: with tap
+     * control every row is drawn whole — the large icon, the name and the value
+     * under it — so a row has to make room for all of that; with swipes only
+     * the row on the cross point is, it gets the extra [sepGap] either side, and
+     * the rest are a small icon and a name.
+     */
+    private fun rowSpacing(iconScale: Float): Float {
+        val textScale = textSizePreference / 100f
+        val need = if (tapMode) {
+            // The name at full size and the value under it, as drawItemText lays
+            // them out, with a clear gap to the next row.
+            val text = (9f + 43.5f * textScale + 22f) * scale
+            max(text, 58f * scale * iconScale + 22f * scale)
+        } else {
+            max(20f * textScale * 1.25f * scale + 14f * scale, 44f * scale * iconScale + 36f * scale)
+        }
+        return max(80f * scale, need)
+    }
+
     private fun updateLayout() {
         if (width <= 0 || height <= 0) return
 
@@ -1461,7 +1486,7 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         catSpacing = 150f * scale
         catIconSel = 86f * scale * iconScale
         catIconUn = 62f * scale * iconScale
-        itemSpacing = 80f * scale
+        itemSpacing = rowSpacing(iconScale)
         itemIconSel = 58f * scale * iconScale
         itemIconUn = 44f * scale * iconScale
         categoryItemGap = 22f * scale
@@ -2106,96 +2131,17 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         }
 
         val available = clipRight - labelX
-        // The column the user is in owns the width up to the edge of the screen,
-        // so a name too long for it is folded onto a second line instead of
-        // being cut off by that edge. It is folded the same way while the column
-        // is handing that width back, so a name never reflows under a cursor
-        // that has already left. The columns behind it are a different matter:
-        // they are meant to slide under their neighbour, so their names keep
-        // being cut where the next column starts — by which point there is
-        // nothing of them left to read.
-        val lines = wrapText(labelPaint, item.label, available, if (wide) 2 else 1).toList()
-        val lineHeight = labelPaint.textSize * 1.02f
-        val labelSpread = (lines.size - 1) * lineHeight / 2f
-
-        if (hasSub) {
-            subPaint.textSize = 15f * scale * textScale
-            subPaint.alpha = (alpha * emphasis * 0.72f * 255f).toInt().coerceIn(0, 255)
-            if (tapMode) {
-                applyLabelShadow(subPaint)
-            } else {
-                subPaint.clearShadowLayer()
-            }
-            val subLines = wrapText(subPaint, sub ?: "", available, if (wide) 2 else 1).toList()
-            val subLineHeight = subPaint.textSize * 1.02f
-            val subSpread = (subLines.size - 1) * subLineHeight / 2f
-            val totalSpread = 2 * labelSpread + 2 * subSpread
-            val baseline = (if (hasSub) centerY - 3f * scale else centerY + labelPaint.textSize * 0.36f) - totalSpread / 2f
-            val saved = canvas.save()
-            canvas.clipRect(labelX, centerY - itemSpacing, clipRight, centerY + itemSpacing)
-            for (i in lines.indices) {
-                val line = lines[i]
-                val lineY = baseline + i * lineHeight
-                if (active && sel > 0.97f && labelPaint.measureText(line) > available) {
-                    marqueeRunning = true
-                    val elapsed = SystemClock.uptimeMillis() - marqueeStart
-                    val gap = 70f * scale
-                    val cycle = labelPaint.measureText(line) + gap
-                    val shift = if (elapsed < 1300L) 0f
-                    else ((elapsed - 1300L) / 1000f * 55f * scale) % cycle
-                    canvas.drawText(line, labelX - shift, lineY, labelPaint)
-                    if (shift > 0f) {
-                        canvas.drawText(line, labelX - shift + cycle, lineY, labelPaint)
-                    }
-                } else {
-                    canvas.drawText(line, labelX, lineY, labelPaint)
-                }
-            }
-            val subBaseline = centerY + subPaint.textSize + 6f * scale + totalSpread / 2f
-            for (i in subLines.indices) {
-                canvas.drawText(
-                    subLines[i],
-                    labelX,
-                    subBaseline + i * subLineHeight,
-                    subPaint
-                )
-            }
-            slider?.takeIf { editing }?.let {
-                drawSlider(canvas, it, labelX, subBaseline + subLines.size * subLineHeight - 8f * scale, clipRight, alpha * emphasis)
-            }
-            canvas.restoreToCount(saved)
-            return
-        }
-        // A second line grows around the row rather than pushing it down: half
-        // of it goes above the single line baseline, and the other half takes
-        // the value written under the name with it.
-        val spread = labelSpread
-        val baseline =
-            (if (hasSub) centerY - 3f * scale else centerY + labelPaint.textSize * 0.36f) - spread
-
+        // A name is never folded onto a second line: two lines would reach into
+        // the rows above and below. One that is too long is cut short with an
+        // ellipsis, and the selected one scrolls past like a ribbon instead,
+        // the way a long game title does on the bar — and so does the value
+        // written under it.
+        val scrolls = active && sel > 0.97f
         val saved = canvas.save()
         canvas.clipRect(labelX, centerY - itemSpacing, clipRight, centerY + itemSpacing)
 
-        for (i in lines.indices) {
-            val line = lines[i]
-            val lineY = baseline + i * lineHeight
-            // A single word can still be wider than the row it is folded into;
-            // the selected one scrolls, like a long game title on the bar.
-            if (active && sel > 0.97f && labelPaint.measureText(line) > available) {
-                marqueeRunning = true
-                val elapsed = SystemClock.uptimeMillis() - marqueeStart
-                val gap = 70f * scale
-                val cycle = labelPaint.measureText(line) + gap
-                val shift = if (elapsed < 1300L) 0f
-                else ((elapsed - 1300L) / 1000f * 55f * scale) % cycle
-                canvas.drawText(line, labelX - shift, lineY, labelPaint)
-                if (shift > 0f) {
-                    canvas.drawText(line, labelX - shift + cycle, lineY, labelPaint)
-                }
-            } else {
-                canvas.drawText(line, labelX, lineY, labelPaint)
-            }
-        }
+        val baseline = if (hasSub) centerY - 3f * scale else centerY + labelPaint.textSize * 0.36f
+        drawTextLine(canvas, item.label, labelPaint, labelX, baseline, available, scrolls, wide)
 
         if (hasSub) {
             subPaint.textSize = 15f * scale * textScale
@@ -2205,13 +2151,8 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
             } else {
                 subPaint.clearShadowLayer()
             }
-            val subBaseline = centerY + subPaint.textSize + 6f * scale + spread
-            canvas.drawText(
-                ellipsise(subPaint, sub ?: "", available, wide),
-                labelX,
-                subBaseline,
-                subPaint
-            )
+            val subBaseline = centerY + subPaint.textSize + 6f * scale
+            drawTextLine(canvas, sub ?: "", subPaint, labelX, subBaseline, available, scrolls, wide)
             slider?.takeIf { editing }?.let {
                 drawSlider(canvas, it, labelX, subBaseline + 13f * scale, clipRight, alpha * emphasis)
             }
@@ -2220,40 +2161,37 @@ class XmbView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     }
 
     /**
-     * Folds [text] into at most [maxLines] lines no wider than [available],
-     * breaking on spaces where there are any and inside a word when a single
-     * one is longer than the row. Whatever is left over is kept whole on the
-     * last line: a name that does not fit even folded is scrolled past the edge
-     * rather than thrown away.
-     *
-     * The list is reused between calls, so it is only good until the next one.
+     * One line of a row, never folded. Where it is wider than [available] it
+     * either scrolls round as a ribbon ([scrolls], the selected row) or is cut
+     * short with an ellipsis; a column sliding under its neighbour ([wide]
+     * false) is simply clipped where the neighbour begins.
      */
-    private fun wrapText(paint: Paint, text: String, available: Float, maxLines: Int): List<String> {
-        wrapped.clear()
-        if (available <= 0f || maxLines <= 1) {
-            wrapped.add(text)
-            return wrapped
+    private fun drawTextLine(
+        canvas: Canvas,
+        text: String,
+        paint: Paint,
+        x: Float,
+        baseline: Float,
+        available: Float,
+        scrolls: Boolean,
+        wide: Boolean
+    ) {
+        val textWidth = paint.measureText(text)
+        if (textWidth <= available || available <= 0f) {
+            canvas.drawText(text, x, baseline, paint)
+            return
         }
-        var start = 0
-        while (start < text.length) {
-            if (wrapped.size == maxLines - 1) {
-                wrapped.add(text.substring(start))
-                break
-            }
-            val fits = paint.breakText(text, start, text.length, true, available, null)
-            if (start + fits >= text.length) {
-                wrapped.add(text.substring(start))
-                break
-            }
-            var end = start + max(1, fits)
-            val space = text.lastIndexOf(' ', end - 1)
-            if (space > start) end = space
-            wrapped.add(text.substring(start, end).trimEnd())
-            start = end
-            while (start < text.length && text[start] == ' ') start++
+        if (!scrolls) {
+            canvas.drawText(ellipsise(paint, text, available, wide), x, baseline, paint)
+            return
         }
-        if (wrapped.isEmpty()) wrapped.add(text)
-        return wrapped
+        marqueeRunning = true
+        val elapsed = SystemClock.uptimeMillis() - marqueeStart
+        val cycle = textWidth + 70f * scale
+        val shift = if (elapsed < MARQUEE_HOLD) 0f
+        else ((elapsed - MARQUEE_HOLD) / 1000f * 55f * scale) % cycle
+        canvas.drawText(text, x - shift, baseline, paint)
+        if (shift > 0f) canvas.drawText(text, x - shift + cycle, baseline, paint)
     }
 
     /**
